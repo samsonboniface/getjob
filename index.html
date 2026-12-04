@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#f7f8f4">
+  <title>GETJOB — Find work you love</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="auth-gate" class="auth-gate">
+    <header class="auth-nav">
+      <a class="brand" href="#" aria-label="Hired home">
+        <span class="brand-logo">G</span>etjobs
+
+      </a>
+      <button class="text-button" id="auth-switch">Log in</button>
+    </header>
+
+    <main class="auth-layout">
+      <section class="auth-showcase" aria-label="Platform introduction">
+        <div class="showcase-copy">
+          <p class="eyebrow">THE NEW WAY TO WORK</p>
+          <h1>Great work starts with a <em>great match.</em></h1>
+          <p>Discover roles from ambitious teams and find people who are ready to make a difference.</p>
+        </div>
+      </section>
+
+      <section class="auth-card-wrap">
+        <form id="auth-form" class="auth-card" novalidate>
+          <div class="auth-heading">
+            <p class="eyebrow" id="auth-eyebrow">WELCOME</p>
+            <h2 id="auth-title">Create your account</h2>
+            <p id="auth-subtitle">Join a community built around great work.</p>
+          </div>
+          <p id="cloud-warning" class="cloud-warning" hidden>Cloud sharing is not configured yet. Add your Supabase project URL and publishable key to <strong>supabase-config.js</strong>.</p>
+
+          <div id="register-fields">
+            <label class="field">
+              <span>Full name</span>
+              <input id="auth-name" type="text" autocomplete="name" placeholder="Alex Morgan">
+            </label>
+            <label class="field">
+              <span>I want to</span>
+              <select id="auth-role">
+                <option value="seeker">Find a job</option>
+                <option value="owner">Post a job</option>
+                <option value="both">Do both</option>
+              </select>
+            </label>
+          </div>
+
+          <label class="field">
+            <span>Email address</span>
+            <input id="auth-email" type="email" autocomplete="email" placeholder="you@example.com" required>
+          </label>
+          <label class="field">
+            <span>Password</span>
+            <input id="auth-password" type="password" autocomplete="current-password" placeholder="At least 6 characters" required minlength="6">
+          </label>
+          <p id="auth-error" class="form-error" role="alert"></p>
+          <button class="primary-button full" type="submit" id="auth-submit">Create account <span>→</span></button>
+
+          <div class="divider"><span>or continue with</span></div>
+          <button class="google-button" type="button" id="google-login">
+            <b class="google-g">G</b> Continue with Google
+          </button>
+        </form>
+      </section>
+    </main>
+  </div>
+
+  <div id="app" class="app-shell" hidden>
+    <header class="topbar">
+      <a class="brand app-brand" href="#jobs" aria-label="Hired home">
+        <span class="brand-logo">G</span>
+      </a>
+      <nav class="main-nav" aria-label="Main navigation">
+        <a href="#jobs" data-route="jobs" class="nav-link active">Find jobs</a>
+        <a href="#applied" data-route="applied" class="nav-link">My applications</a>
+        <a href="#jobs" data-route="myjobs" class="nav-link" id="my-jobs-link">My jobs</a>
+      </nav>
+      <div class="header-actions">
+        <button class="post-button" id="post-job-button"><span>+</span> Post a job</button>
+        <div class="profile-menu">
+          <button id="profile-button" class="avatar-button" aria-expanded="false" aria-controls="profile-dropdown"><span id="header-avatar">A</span></button>
+          <div id="profile-dropdown" class="profile-dropdown" hidden>
+            <div><strong id="profile-name">Alex Morgan</strong><small id="profile-email">alex@example.com</small></div>
+            <label class="profile-photo-button" for="profile-photo-input">Change profile photo</label>
+            <input id="profile-photo-input" type="file" accept="image/*" hidden>
+            <button id="remove-profile-photo" type="button">Remove profile photo</button>
+            <button id="logout-button">Log out</button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <main>
+      <p id="cloud-warning-app" class="cloud-warning cloud-warning-app" hidden>Local mode: other devices cannot see your jobs yet. Configure Supabase in <strong>supabase-config.js</strong> to enable shared listings.</p>
+      <section id="jobs-view" class="view">
+        <div class="jobs-hero">
+          <p class="eyebrow">DISCOVER YOUR NEXT ROLE</p>
+          <h1>Find work that <em>matters.</em></h1>
+          <div class="search-panel">
+            <label class="search-field">
+              <span class="search-icon">⌕</span>
+              <input id="search-input" type="search" placeholder="Search for job">
+            </label>
+            <label class="filter-field">
+              <span>Type</span>
+              <select id="type-filter"><option value="">Any type</option><option>Full-time</option><option>Part-time</option><option>Contract</option></select>
+            </label>
+            <label class="filter-field">
+              <span>Work mode</span>
+              <select id="mode-filter"><option value="">Anywhere</option><option>Remote</option><option>On-site</option><option>Hybrid</option></select>
+            </label>
+            <button id="clear-filters" class="clear-button" title="Clear filters">×</button>
+          </div>
+        </div>
+        <div class="jobs-layout">
+          <aside id="job-list" class="job-list" aria-label="Job listings"></aside>
+          <section id="job-detail" class="job-detail" aria-live="polite"></section>
+        </div>
+      </section>
+
+      <section id="applied-view" class="view" hidden>
+        <div class="dashboard-heading">
+          <div><p class="eyebrow">YOUR ACTIVITY</p><h1>My applications</h1></div>
+        </div>
+        <div id="applied-list" class="application-grid"></div>
+      </section>
+
+      <section id="myjobs-view" class="view" hidden>
+        <div class="dashboard-heading">
+          <div><p class="eyebrow">EMPLOYER DASHBOARD</p><h1>My jobs</h1></div>
+          <button class="primary-button" id="post-job-button-2"><span>+</span> Post a job</button>
+        </div>
+        <div id="owner-jobs" class="owner-grid"></div>
+      </section>
+    </main>
+  </div>
+
+  <div id="job-modal" class="modal-backdrop" hidden>
+    <section class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="post-title">
+      <button class="modal-close" data-close="job-modal" aria-label="Close">×</button>
+      <div class="modal-heading"><p class="eyebrow">NEW OPPORTUNITY · AVAILABLE TO EVERY ACCOUNT</p><h2 id="post-title">Post a job</h2></div>
+      <form id="job-form" novalidate>
+        <div class="form-grid">
+          <label class="field"><span>Job title</span><input name="title" required placeholder="e.g. Senior Product Designer"></label>
+          <label class="field"><span>Company name</span><input name="company" required placeholder="e.g. Northstar"></label>
+          <label class="field"><span>Location</span><input name="location" required placeholder="e.g. New York, NY"></label>
+          <label class="field"><span>Work mode</span><select name="workMode" required><option>Remote</option><option>Hybrid</option><option>On-site</option></select></label>
+          <label class="field"><span>Job type</span><select name="jobType" required><option>Full-time</option><option>Part-time</option><option>Contract</option></select></label>
+          <label class="field"><span>Salary (optional)</span><input name="salary" placeholder="e.g. $120k–$150k"></label>
+        </div>
+        <label class="field"><span>Job description & requirements</span><textarea name="description" required rows="5" placeholder="Tell candidates about the role, team, and what success looks like..."></textarea></label>
+        <label class="field"><span>Application method</span><select name="applyMethod" id="apply-method"><option value="site">Apply on this site</option><option value="email">Application email</option><option value="link">External application link</option></select></label>
+        <label class="field" id="apply-target-field"><span id="apply-target-label">Application details</span><input name="applyTarget" placeholder="Email or application URL"></label>
+        <p id="job-error" class="form-error"></p>
+        <button class="primary-button full" type="submit">Publish job <span>→</span></button>
+      </form>
+    </section>
+  </div>
+
+  <div id="apply-modal" class="modal-backdrop" hidden>
+    <section class="modal-panel modal-small" role="dialog" aria-modal="true" aria-labelledby="apply-title">
+      <button class="modal-close" data-close="apply-modal" aria-label="Close">×</button>
+      <div class="modal-heading"><p class="eyebrow">YOUR APPLICATION</p><h2 id="apply-title">Apply for this role</h2></div>
+      <form id="apply-form" novalidate>
+        <input type="hidden" name="jobId">
+        <label class="field"><span>Full name</span><input name="name" required></label>
+        <label class="field"><span>Email address</span><input name="email" type="email" required></label>
+        <label class="field"><span>Resume or portfolio URL</span><input name="resume" type="url" required placeholder="https://"></label>
+        <label class="field"><span>Cover note</span><textarea name="message" required rows="5" placeholder="A few words about why you're a great fit..."></textarea></label>
+        <p id="apply-error" class="form-error"></p>
+        <button class="primary-button full" type="submit">Send application <span>→</span></button>
+      </form>
+    </section>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="supabase-config.js"></script>
+  <script src="get.js"></script>
+</body>
+</html>

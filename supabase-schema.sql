@@ -1,0 +1,188 @@
+create extension if not exists pgcrypto;
+
+create table if not exists public.profiles (
+  id uuid primary key references auth.users(id) on delete cascade,
+  full_name text not null default '',
+  role text not null default 'seeker' check (role in ('seeker', 'owner', 'both')),
+  profile_photo_url text,
+  profile_photo_path text,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.jobs (
+  id uuid primary key default gen_random_uuid(),
+  legacy_id text,
+  owner_id uuid not null references public.profiles(id) on delete cascade,
+  title text not null,
+  company text not null,
+  location text not null,
+  work_mode text not null check (work_mode in ('Remote', 'On-site', 'Hybrid')),
+  job_type text not null check (job_type in ('Full-time', 'Part-time', 'Contract')),
+  salary text not null default '',
+  description text not null,
+  apply_method text not null check (apply_method in ('site', 'email', 'link')),
+  apply_target text not null default '',
+  created_at timestamptz not null default now()
+);
+alter table public.jobs add column if not exists legacy_id text;
+create unique index if not exists jobs_legacy_id_unique on public.jobs (legacy_id);
+
+create table if not exists public.applications (
+  id uuid primary key default gen_random_uuid(),
+  job_id uuid not null references public.jobs(id) on delete cascade,
+  applicant_id uuid not null references public.profiles(id) on delete cascade,
+  name text not null,
+  email text not null,
+  resume text not null,
+  message text not null,
+  status text not null default 'New' check (status in ('New', 'Reviewed', 'Shortlisted')),
+  created_at timestamptz not null default now(),
+  unique (job_id, applicant_id)
+);
+
+create or replace function public.create_profile_for_new_user()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  insert into public.profiles (id, full_name, role)
+  values (
+    new.id,
+    coalesce(new.raw_user_meta_data ->> 'full_name', ''),
+    case
+      when new.raw_user_meta_data ->> 'role' in ('seeker', 'owner', 'both')
+        then new.raw_user_meta_data ->> 'role'
+      else 'seeker'
+    end
+  )
+  on conflict (id) do nothing;
+  return new;
+end;
+$$;
+
+drop trigger if exists create_profile_after_signup on auth.users;
+create trigger create_profile_after_signup
+  after insert on auth.users
+  for each row execute procedure public.create_profile_for_new_user();
+
+alter table public.profiles enable row level security;
+alter table public.jobs enable row level security;
+alter table public.applications enable row level security;
+
+drop policy if exists "Authenticated users can read profiles" on public.profiles;
+create policy "Authenticated users can read profiles"
+  on public.profiles for select to authenticated using (true);
+drop policy if exists "Users can update their profile" on public.profiles;
+create policy "Users can update their profile"
+  on public.profiles for update to authenticated using (id = (select auth.uid()))
+  with check (id = (select auth.uid()));
+
+drop policy if exists "Authenticated users can read jobs" on public.jobs;
+create policy "Authenticated users can read jobs"
+  on public.jobs for select to authenticated using (true);
+drop policy if exists "Users can post jobs as themselves" on public.jobs;
+create policy "Users can post jobs as themselves"
+  on public.jobs for insert to authenticated with check (owner_id = (select auth.uid()));
+drop policy if exists "Owners can update their jobs" on public.jobs;
+create policy "Owners can update their jobs"
+  on public.jobs for update to authenticated using (owner_id = (select auth.uid()))
+  with check (owner_id = (select auth.uid()));
+drop policy if exists "Owners can delete their jobs" on public.jobs;
+create policy "Owners can delete their jobs"
+  on public.jobs for delete to authenticated using (owner_id = (select auth.uid()));
+
+drop policy if exists "Applicants and owners can read applications" on public.applications;
+create policy "Applicants and owners can read applications"
+  on public.applications for select to authenticated
+  using (
+    applicant_id = (select auth.uid())
+    or exists (
+      select 1 from public.jobs
+      where jobs.id = applications.job_id and jobs.owner_id = (select auth.uid())
+    )
+  );
+drop policy if exists "Users can apply to other users site jobs" on public.applications;
+create policy "Users can apply to other users site jobs"
+  on public.applications for insert to authenticated
+  with check (
+    applicant_id = (select auth.uid())
+    and status = 'New'
+    and exists (
+      select 1 from public.jobs
+      where jobs.id = applications.job_id
+        and jobs.owner_id <> (select auth.uid())
+        and jobs.apply_method = 'site'
+    )
+  );
+drop policy if exists "Owners can update applicant status" on public.applications;
+create policy "Owners can update applicant status"
+  on public.applications for update to authenticated
+  using (
+    exists (
+      select 1 from public.jobs
+      where jobs.id = applications.job_id and jobs.owner_id = (select auth.uid())
+    )
+  )
+  with check (
+    exists (
+      select 1 from public.jobs
+      where jobs.id = applications.job_id and jobs.owner_id = (select auth.uid())
+    )
+  );
+revoke update on public.applications from anon, authenticated;
+grant update (status) on public.applications to authenticated;
+
+insert into storage.buckets (id, name, public)
+values ('profile-photos', 'profile-photos', true)
+on conflict (id) do update set public = true;
+insert into storage.buckets (id, name, public)
+values ('getjob-site', 'getjob-site', true)
+on conflict (id) do update set public = true;
+
+drop policy if exists "Profile photos are publicly readable" on storage.objects;
+create policy "Profile photos are publicly readable"
+  on storage.objects for select to public using (bucket_id = 'profile-photos');
+drop policy if exists "Users can upload their own profile photos" on storage.objects;
+create policy "Users can upload their own profile photos"
+  on storage.objects for insert to authenticated
+  with check (
+    bucket_id = 'profile-photos'
+    and (storage.foldername(name))[1] = (select auth.uid())::text
+  );
+drop policy if exists "Users can update their own profile photos" on storage.objects;
+create policy "Users can update their own profile photos"
+  on storage.objects for update to authenticated
+  using (
+    bucket_id = 'profile-photos'
+    and (storage.foldername(name))[1] = (select auth.uid())::text
+  )
+  with check (
+    bucket_id = 'profile-photos'
+    and (storage.foldername(name))[1] = (select auth.uid())::text
+  );
+drop policy if exists "Users can delete their own profile photos" on storage.objects;
+create policy "Users can delete their own profile photos"
+  on storage.objects for delete to authenticated
+  using (
+    bucket_id = 'profile-photos'
+    and (storage.foldername(name))[1] = (select auth.uid())::text
+  );
+
+do $$
+begin
+  if not exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'jobs'
+  ) then
+    execute 'alter publication supabase_realtime add table public.jobs';
+  end if;
+  if not exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'applications'
+  ) then
+    execute 'alter publication supabase_realtime add table public.applications';
+  end if;
+end
+$$;
