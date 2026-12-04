@@ -115,6 +115,32 @@ function showRemoteError(error) {
   console.error('GETJOB cloud sync failed:', error);
   showToast(`Cloud sync error: ${error.message || 'Please try again.'}`);
 }
+async function updateGoogleProviderAvailability() {
+  const options=$('#google-auth-options');
+  const note=$('#google-auth-note');
+  if (!supabaseClient) {
+    options.hidden=true;
+    note.textContent='Google sign-in is unavailable in local mode. Use email and password.';
+    note.hidden=false;
+    return;
+  }
+  try {
+    const response=await fetch(`${supabaseConfig.url.replace(/\/+$/,'')}/auth/v1/settings`,{
+      headers:{apikey:supabaseConfig.anonKey}
+    });
+    if (!response.ok) throw new Error(`Provider check failed (${response.status})`);
+    const settings=await response.json();
+    const enabled=settings.external?.google===true;
+    options.hidden=!enabled;
+    note.hidden=enabled;
+    note.textContent=enabled?'':'Google sign-in is not enabled yet. Use email and password.';
+  } catch (error) {
+    console.error('Unable to check Google sign-in availability:',error);
+    options.hidden=true;
+    note.textContent='Google sign-in could not be verified. Use email and password.';
+    note.hidden=false;
+  }
+}
 
 function showAuth() { authGate.hidden=false; app.hidden=true; $('#auth-password').value=''; $('#auth-error').textContent=''; }
 function showApp() {
@@ -196,8 +222,7 @@ $('#google-login').addEventListener('click', async () => {
     } catch (error) { $('#auth-error').textContent=error.message || 'Google sign-in failed.'; }
     return;
   }
-  currentUser={id:uid('google'),name:'Alex Morgan',email:'alex.morgan@gmail.com',role:'both'};
-  write(DB.session,currentUser); showApp();
+  $('#auth-error').textContent='Google sign-in is unavailable in local mode. Use email and password.';
 });
 $('#logout-button').addEventListener('click', async () => {
   if (supabaseClient) {
@@ -504,6 +529,7 @@ function showToast(message){
 
 if (supabaseClient) {
   $('#cloud-warning').hidden=true;
+  updateGoogleProviderAvailability();
   supabaseClient.auth.getSession().then(async ({data,error})=>{
     if (error) { showAuth(); showRemoteError(error); return; }
     if (!data.session) { showAuth(); return; }
@@ -512,6 +538,7 @@ if (supabaseClient) {
   }).catch(error=>{showAuth();showRemoteError(error);});
 } else {
   $('#cloud-warning').hidden=false;
+  updateGoogleProviderAvailability();
   initData();
   if (currentUser) showApp(); else showAuth();
 }

@@ -107,6 +107,7 @@ h1, h2, h3 { letter-spacing: -.035em; }
 .primary-button span { float:right;margin-left:20px;font-size:18px; }
 .full { width:100%; }.google-button { width:100%;background:white;border:1px solid var(--line); }.google-g { color:#4285f4;margin-right:9px;font-size:16px; }
 .divider { height:45px;display:flex;align-items:center;gap:12px;color:#9aa095;font-size:11px; }.divider::before,.divider::after { content:"";height:1px;background:var(--line);flex:1; }.divider span { white-space:nowrap; }
+.auth-provider-note { margin:18px 0 0;color:var(--muted);font-size:12px;line-height:1.5;text-align:center; }
 .form-error { min-height:18px;margin:-3px 0 10px;color:#b34a3a;font-size:12px;font-weight:700; }
 .cloud-warning { margin:0 0 16px;padding:12px;border:1px solid #e8c98c;border-radius:8px;background:#fff7e6;color:#74551d;font-size:12px;line-height:1.5; }.cloud-warning-app { margin:16px 4vw 0; }
 

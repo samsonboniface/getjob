@@ -61,10 +61,13 @@
           <p id="auth-error" class="form-error" role="alert"></p>
           <button class="primary-button full" type="submit" id="auth-submit">Create account <span>→</span></button>
 
-          <div class="divider"><span>or continue with</span></div>
-          <button class="google-button" type="button" id="google-login">
-            <b class="google-g">G</b> Continue with Google
-          </button>
+          <div id="google-auth-options" hidden>
+            <div class="divider"><span>or continue with</span></div>
+            <button class="google-button" type="button" id="google-login">
+              <b class="google-g">G</b> Continue with Google
+            </button>
+          </div>
+          <p id="google-auth-note" class="auth-provider-note" role="status" hidden></p>
         </form>
       </section>
     </main>
