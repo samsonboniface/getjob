@@ -1,0 +1,68 @@
+. Login First (Gate Before Using the Site)
+Require login before access: When someone visits the site, they must sign in (or register for an account) before they can browse/post jobs or apply.
+
+Choose a role or use one account: Let users sign up and log in with email/password (or Google login via a service like Supabase or Firebase), and optionally pick whether they are Looking for a Job, Posting a Job, or Both.
+
+Protect actions & data: Redirect logged-out visitors to the login screen, and keep the user's session active across page refreshes with a Log out button in the header.
+
+2. Posting a Job (Job Owner Flow)
+Create a job listing: A logged-in user can open a "Post a Job" form and fill in:
+
+Job title
+
+Company name
+
+Location / work mode (e.g., Remote, On-site, Hybrid)
+
+Job type (e.g., Full-time, Part-time, Contract)
+
+Salary / pay (optional)
+
+Job description & requirements
+
+Where/how to apply (e.g., built-in site application form, external apply link, or contact email)
+
+Link job to owner: Save the logged-in user's ID as ownerId on the job so the site knows who owns that listing.
+
+Publish immediately: Once submitted, the job appears on the main job board so job seekers can find it.
+
+3. Finding Jobs & Seeing Where to Apply (Job Seeker Flow)
+Search & filter jobs: Logged-in job seekers can search by keyword, title, company, or location, and filter by job type or location/work mode.
+
+View job details & where to apply: Opening any job shows the full details and clearly displays where/how to apply, such as:
+
+An "Apply on Site" button/form (sends their application directly to the job owner), and/or
+
+The external application link or application email/instructions set by the job owner.
+
+4. Applying & Job Owner Seeing Applications
+Submitting an application: When a logged-in job seeker applies through the site, they submit their details (name, email, message/cover note, and resume/portfolio link) to that specific job.
+
+Job owner inbox / applicants view:
+
+Only the owner of that job can view applications sent to their listing.
+
+In a "My Jobs" / "Applicants" section, the job owner sees each job they posted, how many people applied, and the list of applicants (who applied, when they applied, their contact info, message/resume link, and status like New, Reviewed, Shortlisted).
+
+Job seeker confirmation: The applicant sees a confirmation that their application was sent and can check jobs they have already applied to so they don't apply twice by mistake.
+
+5. Simple Data Flow Summary
+User logs in 
+→
+→ site loads user profile & session.
+
+Owner posts a job 
+→
+→ saved with ownerId 
+→
+→ visible on the job board.
+
+Seeker searches & opens a job 
+→
+→ sees job details + where/how to apply.
+
+Seeker applies 
+→
+→ application saved under that jobId 
+→
+→ owner sees the applicant in their dashboard.
