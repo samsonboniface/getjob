@@ -36,7 +36,7 @@ An "Apply on Site" button/form (sends their application directly to the job owne
 The external application link or application email/instructions set by the job owner.
 
 4. Applying & Job Owner Seeing Applications
-Submitting an application: When a logged-in job seeker applies through the site, they submit their details (name, email, message/cover note, and resume/portfolio link) to that specific job.
+Submitting an application: When a logged-in job seeker applies through the site, they submit their details (name, email, phone number, message/cover note, and an optional resume/portfolio link) to that specific job.
 
 Job owner inbox / applicants view:
 

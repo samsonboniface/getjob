@@ -38,12 +38,15 @@ create table if not exists public.applications (
   applicant_id uuid not null references public.profiles(id) on delete cascade,
   name text not null,
   email text not null,
-  resume text not null,
+  phone text not null default '',
+  resume text not null default '',
   message text not null,
   status text not null default 'New' check (status in ('New', 'Reviewed', 'Shortlisted')),
   created_at timestamptz not null default now(),
   unique (job_id, applicant_id)
 );
+alter table public.applications add column if not exists phone text not null default '';
+alter table public.applications alter column resume set default '';
 
 create or replace function public.create_profile_for_new_user()
 returns trigger

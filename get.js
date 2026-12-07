@@ -70,7 +70,7 @@ function mapRemoteJob(row) {
 function mapRemoteApplication(row) {
   return {
     id: row.id, jobId: row.job_id, applicantId: row.applicant_id,
-    name: row.name, email: row.email, resume: row.resume, message: row.message,
+    name: row.name, email: row.email, phone: row.phone || '', resume: row.resume || '', message: row.message,
     status: row.status, createdAt: Date.parse(row.created_at)
   };
 }
@@ -421,14 +421,14 @@ $('#apply-form').addEventListener('submit',async event=>{
   event.preventDefault();
   const form=event.currentTarget;
   const data=Object.fromEntries(new FormData(form).entries());
-  if (!data.name.trim() || !data.email.trim() || !data.resume.trim() || !data.message.trim()) { $('#apply-error').textContent='Complete every field before sending.'; return; }
+  if (!data.name.trim() || !data.email.trim() || !data.phone.trim() || !data.message.trim()) { $('#apply-error').textContent='Complete every required field before sending.'; return; }
   if (!isValidEmail(data.email.trim())) { $('#apply-error').textContent='Enter a valid email address.'; return; }
-  if (!safeExternalUrl(data.resume.trim())) { $('#apply-error').textContent='Enter a valid resume or portfolio URL.'; return; }
+  if (data.resume.trim() && !safeExternalUrl(data.resume.trim())) { $('#apply-error').textContent='Enter a valid resume or portfolio URL.'; return; }
   const job=getJobs().find(item=>item.id===data.jobId);
   if (!job || job.ownerId===currentUser.id) { $('#apply-error').textContent='You cannot apply to a job you posted.'; return; }
   if (alreadyApplied(data.jobId)) { $('#apply-error').textContent='You have already applied to this job.'; return; }
-  const resumeUrl=safeExternalUrl(data.resume.trim());
-  const application={job_id:data.jobId,applicant_id:currentUser.id,name:data.name.trim(),email:data.email.trim(),resume:resumeUrl,message:data.message.trim()};
+  const resumeUrl=data.resume.trim()?safeExternalUrl(data.resume.trim()):'';
+  const application={job_id:data.jobId,applicant_id:currentUser.id,name:data.name.trim(),email:data.email.trim(),phone:data.phone.trim(),resume:resumeUrl,message:data.message.trim()};
   if (supabaseClient) {
     try {
       const result=await supabaseClient.from('applications').insert(application).select().single();
@@ -445,7 +445,7 @@ $('#apply-form').addEventListener('submit',async event=>{
     const applications=getApplications();
     applications.push({
       id:uid('application'),jobId:data.jobId,applicantId:currentUser.id,
-      name:data.name.trim(),email:data.email.trim(),resume:resumeUrl,
+      name:data.name.trim(),email:data.email.trim(),phone:data.phone.trim(),resume:resumeUrl,
       message:data.message.trim(),status:'New',createdAt:Date.now()
     });
     write(DB.applications,applications);
@@ -470,7 +470,7 @@ function renderOwnerJobs(){
     const applicants=applications.filter(app=>app.jobId===job.id);
     return `<article class="owner-card"><div class="owner-card-head"><div><h3>${escapeHtml(job.title)}</h3><p>${escapeHtml(job.company)} · ${escapeHtml(job.location)}</p></div><div class="count">${applicants.length}</div></div>
       ${applicants.length?applicants.map(app=>`
-        <div class="applicant"><div class="applicant-avatar">${escapeHtml(app.name.charAt(0).toUpperCase())}</div><div><strong>${escapeHtml(app.name)}</strong><small>${escapeHtml(app.email)} · ${escapeHtml(app.resume)}</small></div>
+        <div class="applicant"><div class="applicant-avatar">${escapeHtml(app.name.charAt(0).toUpperCase())}</div><div><strong>${escapeHtml(app.name)}</strong><small>${escapeHtml(app.email)} · ${escapeHtml(app.phone || 'Phone not provided')} · Applied ${relativeTime(app.createdAt)}</small>${safeExternalUrl(app.resume)?`<small><a href="${escapeHtml(safeExternalUrl(app.resume))}" target="_blank" rel="noopener">${escapeHtml(app.resume)}</a></small>`:''}<p class="applicant-message">${escapeHtml(app.message)}</p></div>
         <select class="applicant-status" data-app-id="${app.id}" aria-label="Applicant status"><option ${app.status==='New'?'selected':''}>New</option><option ${app.status==='Reviewed'?'selected':''}>Reviewed</option><option ${app.status==='Shortlisted'?'selected':''}>Shortlisted</option></select></div>`).join(''):'<div class="empty-state" style="min-height:120px"><p>No applications yet.</p></div>'}
     </article>`;
   }).join(''):`<div class="empty-state" style="grid-column:1/-1"><div><h3>You haven't posted any jobs</h3><p>Post your first role and start receiving applications.</p></div></div>`;
