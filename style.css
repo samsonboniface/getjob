@@ -147,7 +147,7 @@ h1, h2, h3 { letter-spacing: -.035em; }
 }
 @media (max-width:680px) {
   .auth-nav { height:68px; }.auth-layout { min-height:calc(100vh - 68px); }.auth-showcase { min-height:300px; }.showcase-copy h1 { font-size:44px; }.auth-card-wrap { align-items:flex-start; }
-  .topbar { height:64px; }.main-nav { position:fixed;left:0;right:0;bottom:0;height:58px;z-index:30;justify-content:space-around;background:white;border-top:1px solid var(--line);padding:0 8px; }.main-nav a { height:58px; }.main-nav a:last-child { display:none; }.header-actions .post-button { font-size:0;width:42px;padding:0; }.header-actions .post-button span { margin:0;font-size:20px; }
+  .topbar { height:64px; }.main-nav { position:fixed;left:0;right:0;bottom:0;height:58px;z-index:30;justify-content:space-around;background:white;border-top:1px solid var(--line);padding:0 8px; }.main-nav a { height:58px; }.header-actions .post-button { font-size:0;width:42px;padding:0; }.header-actions .post-button span { margin:0;font-size:20px; }
   .jobs-hero { padding:28px 16px 18px; }.jobs-hero h1 { font-size:36px; }.search-panel { height:auto;grid-template-columns:1fr 44px;padding:8px; }.search-field { height:48px; }.filter-field { display:none; }
   .jobs-layout { height:auto;display:block; }.job-list { max-height:310px;border-right:0;border-bottom:1px solid var(--line); }.job-detail { min-height:480px; }.detail-inner { padding:28px 18px; }.detail-head { flex-direction:column; }.detail-actions { width:100%; }.detail-actions .primary-button { flex:1; }
   .dashboard-heading { height:130px;padding:0 20px; }.dashboard-heading h1 { font-size:36px; }.dashboard-heading .primary-button { min-width:44px;font-size:0; }.dashboard-heading .primary-button span { float:none;margin:0;font-size:20px; }
