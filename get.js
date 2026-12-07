@@ -25,6 +25,23 @@ function uid(prefix) { return `${prefix}-${Date.now()}-${Math.random().toString(
 function escapeHtml(value='') {
   return String(value).replace(/[&<>"']/g, char => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#039;' })[char]);
 }
+function isValidEmail(value) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+}
+function safeExternalUrl(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : '';
+  } catch {
+    return '';
+  }
+}
+function authErrorMessage(error) {
+  const message = error.message || 'Unable to connect to your account.';
+  const cooldown = message.match(/only request this after\s+(\d+)\s+seconds?/i);
+  if (!cooldown) return message;
+  return `Sign-up email is temporarily rate-limited. Wait ${cooldown[1]} seconds before trying again. If you already submitted a request, check your inbox and spam folder for a confirmation link.`;
+}
 function initData() {
   if (!read(DB.jobs, null)) write(DB.jobs, seedJobs);
   if (!read(DB.users, null)) write(DB.users, []);
@@ -170,17 +187,21 @@ $('#auth-form').addEventListener('submit', async event => {
   const password=$('#auth-password').value;
   const error=$('#auth-error');
   if (supabaseClient) {
+    if (!email || !password) { error.textContent='Enter your email and password.'; return; }
+    if (authMode==='register' && !$('#auth-name').value.trim()) { error.textContent='Enter your full name.'; return; }
+    const submitButton=$('#auth-submit');
+    submitButton.disabled=true;
+    submitButton.setAttribute('aria-busy','true');
     try {
       if (authMode==='register') {
         const name=$('#auth-name').value.trim();
-        if (!name) { error.textContent='Enter your full name.'; return; }
         const result=await supabaseClient.auth.signUp({
           email, password,
           options:{data:{full_name:name,role:$('#auth-role').value}}
         });
         if (result.error) throw result.error;
         if (!result.data.session) {
-          error.textContent='Check your email to confirm your account, then log in.';
+          error.textContent='Email confirmation is enabled in Supabase. Disable Confirm email under Authentication → Providers → Email to allow immediate sign-in.';
           return;
         }
         await activateRemoteUser(result.data.user);
@@ -190,7 +211,10 @@ $('#auth-form').addEventListener('submit', async event => {
         await activateRemoteUser(result.data.user);
       }
     } catch (cloudError) {
-      error.textContent=cloudError.message || 'Unable to connect to your account.';
+      error.textContent=authErrorMessage(cloudError);
+    } finally {
+      submitButton.disabled=false;
+      submitButton.removeAttribute('aria-busy');
     }
     return;
   }
@@ -367,8 +391,11 @@ function renderJobDetail(){
   let applyControl='';
   if (job.ownerId!==currentUser.id) {
     if (job.applyMethod==='site') applyControl=applied?'<button class="primary-button" disabled>Application sent ✓</button>':`<button class="primary-button" id="apply-button">Apply now <span>→</span></button>`;
-    else if (job.applyMethod==='email') applyControl=`<a class="external-link" href="mailto:${encodeURIComponent(job.applyTarget)}">Apply via email</a>`;
-    else applyControl=`<a class="external-link" href="${escapeHtml(job.applyTarget)}" target="_blank" rel="noopener">Apply externally ↗</a>`;
+    else if (job.applyMethod==='email') applyControl=`<a class="external-link" href="mailto:${escapeHtml(job.applyTarget)}">Apply via email</a>`;
+    else {
+      const externalUrl=safeExternalUrl(job.applyTarget);
+      applyControl=externalUrl?`<a class="external-link" href="${escapeHtml(externalUrl)}" target="_blank" rel="noopener">Apply externally ↗</a>`:'<button class="external-link" type="button" disabled>Application link unavailable</button>';
+    }
   }
   $('#job-detail').innerHTML=`
     <div class="detail-inner"><div class="detail-head"><div class="detail-company">
@@ -395,10 +422,13 @@ $('#apply-form').addEventListener('submit',async event=>{
   const form=event.currentTarget;
   const data=Object.fromEntries(new FormData(form).entries());
   if (!data.name.trim() || !data.email.trim() || !data.resume.trim() || !data.message.trim()) { $('#apply-error').textContent='Complete every field before sending.'; return; }
+  if (!isValidEmail(data.email.trim())) { $('#apply-error').textContent='Enter a valid email address.'; return; }
+  if (!safeExternalUrl(data.resume.trim())) { $('#apply-error').textContent='Enter a valid resume or portfolio URL.'; return; }
   const job=getJobs().find(item=>item.id===data.jobId);
   if (!job || job.ownerId===currentUser.id) { $('#apply-error').textContent='You cannot apply to a job you posted.'; return; }
   if (alreadyApplied(data.jobId)) { $('#apply-error').textContent='You have already applied to this job.'; return; }
-  const application={job_id:data.jobId,applicant_id:currentUser.id,name:data.name.trim(),email:data.email.trim(),resume:data.resume.trim(),message:data.message.trim()};
+  const resumeUrl=safeExternalUrl(data.resume.trim());
+  const application={job_id:data.jobId,applicant_id:currentUser.id,name:data.name.trim(),email:data.email.trim(),resume:resumeUrl,message:data.message.trim()};
   if (supabaseClient) {
     try {
       const result=await supabaseClient.from('applications').insert(application).select().single();
@@ -413,7 +443,11 @@ $('#apply-form').addEventListener('submit',async event=>{
     }
   } else {
     const applications=getApplications();
-    applications.push({...application,id:uid('application'),status:'New',createdAt:Date.now()});
+    applications.push({
+      id:uid('application'),jobId:data.jobId,applicantId:currentUser.id,
+      name:data.name.trim(),email:data.email.trim(),resume:resumeUrl,
+      message:data.message.trim(),status:'New',createdAt:Date.now()
+    });
     write(DB.applications,applications);
   }
   $('#apply-modal').hidden=true; renderAll(); showToast('Application sent successfully');
@@ -479,10 +513,15 @@ $('#job-form').addEventListener('submit',async event=>{
   const data=Object.fromEntries(new FormData(form).entries());
   if (!data.title.trim() || !data.company.trim() || !data.location.trim() || !data.description.trim()) { $('#job-error').textContent='Complete all required job fields.'; return; }
   if (data.applyMethod!=='site' && !data.applyTarget.trim()) { $('#job-error').textContent=data.applyMethod==='email'?'Enter an application email.':'Enter an external application URL.'; return; }
+  if (data.applyMethod==='email' && !isValidEmail(data.applyTarget.trim())) { $('#job-error').textContent='Enter a valid application email.'; return; }
+  if (data.applyMethod==='link' && !safeExternalUrl(data.applyTarget.trim())) { $('#job-error').textContent='Enter a valid application URL beginning with http:// or https://.'; return; }
+  const normalizedApplyTarget=data.applyMethod==='link'
+    ?safeExternalUrl(data.applyTarget.trim())
+    :data.applyMethod==='email'?data.applyTarget.trim().toLowerCase():'';
   const job={
     ownerId:currentUser.id,title:data.title.trim(),company:data.company.trim(),
     location:data.location.trim(),workMode:data.workMode,jobType:data.jobType,salary:data.salary.trim(),
-    description:data.description.trim(),applyMethod:data.applyMethod,applyTarget:data.applyTarget.trim(),createdAt:Date.now()
+    description:data.description.trim(),applyMethod:data.applyMethod,applyTarget:normalizedApplyTarget,createdAt:Date.now()
   };
   if (supabaseClient) {
     try {
