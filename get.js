@@ -511,7 +511,7 @@ $('#job-form').addEventListener('submit',async event=>{
   event.preventDefault();
   const form=event.currentTarget;
   const data=Object.fromEntries(new FormData(form).entries());
-  if (!data.title.trim() || !data.company.trim() || !data.location.trim() || !data.description.trim()) { $('#job-error').textContent='Complete all required job fields.'; return; }
+  if (!data.title.trim() || !data.location.trim() || !data.description.trim()) { $('#job-error').textContent='Complete all required job fields.'; return; }
   if (data.applyMethod!=='site' && !data.applyTarget.trim()) { $('#job-error').textContent=data.applyMethod==='email'?'Enter an application email.':'Enter an external application URL.'; return; }
   if (data.applyMethod==='email' && !isValidEmail(data.applyTarget.trim())) { $('#job-error').textContent='Enter a valid application email.'; return; }
   if (data.applyMethod==='link' && !safeExternalUrl(data.applyTarget.trim())) { $('#job-error').textContent='Enter a valid application URL beginning with http:// or https://.'; return; }
@@ -519,8 +519,8 @@ $('#job-form').addEventListener('submit',async event=>{
     ?safeExternalUrl(data.applyTarget.trim())
     :data.applyMethod==='email'?data.applyTarget.trim().toLowerCase():'';
   const job={
-    ownerId:currentUser.id,title:data.title.trim(),company:data.company.trim(),
-    location:data.location.trim(),workMode:data.workMode,jobType:data.jobType,salary:data.salary.trim(),
+    ownerId:currentUser.id,title:data.title.trim(),company:'Not specified',
+    location:data.location.trim(),workMode:'Not specified',jobType:data.jobType,salary:data.salary.trim(),
     description:data.description.trim(),applyMethod:data.applyMethod,applyTarget:normalizedApplyTarget,createdAt:Date.now()
   };
   if (supabaseClient) {

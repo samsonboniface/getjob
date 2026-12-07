@@ -14,9 +14,9 @@ create table if not exists public.jobs (
   legacy_id text,
   owner_id uuid not null references public.profiles(id) on delete cascade,
   title text not null,
-  company text not null,
+  company text not null default 'Not specified',
   location text not null,
-  work_mode text not null check (work_mode in ('Remote', 'On-site', 'Hybrid')),
+  work_mode text not null default 'Not specified' check (work_mode in ('Remote', 'On-site', 'Hybrid', 'Not specified')),
   job_type text not null check (job_type in ('Full-time', 'Part-time', 'Contract')),
   salary text not null default '',
   description text not null,
@@ -25,6 +25,11 @@ create table if not exists public.jobs (
   created_at timestamptz not null default now()
 );
 alter table public.jobs add column if not exists legacy_id text;
+alter table public.jobs alter column company set default 'Not specified';
+alter table public.jobs alter column work_mode set default 'Not specified';
+alter table public.jobs drop constraint if exists jobs_work_mode_check;
+alter table public.jobs
+  add constraint jobs_work_mode_check check (work_mode in ('Remote', 'On-site', 'Hybrid', 'Not specified'));
 create unique index if not exists jobs_legacy_id_unique on public.jobs (legacy_id);
 
 create table if not exists public.applications (
