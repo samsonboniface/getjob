@@ -12,11 +12,13 @@ Job title
 
 Company name
 
-Location / work mode (e.g., Remote, On-site, Hybrid)
+Location
 
 Job type (e.g., Full-time, Part-time, Contract)
 
 Optionally mark the listing as a local job. Job posters can also describe any other job type.
+
+Provide a separate "Post local job" action that opens this form with the local-job option selected.
 
 Salary / pay (optional)
 
@@ -29,7 +31,7 @@ Link job to owner: Save the logged-in user's ID as ownerId on the job so the sit
 Publish immediately: Once submitted, the job appears on the main job board so job seekers can find it.
 
 3. Finding Jobs & Seeing Where to Apply (Job Seeker Flow)
-Search & filter jobs: Logged-in job seekers can search by keyword, title, company, or location, and filter by job type or location/work mode.
+Search & filter jobs: Logged-in job seekers can search by keyword, title, company, or location, and filter by job type. A dedicated "Local jobs" destination shows only local listings.
 
 View job details & where to apply: Opening any job shows the full details and clearly displays where/how to apply, such as:
 

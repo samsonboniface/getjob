@@ -10,11 +10,11 @@ const supabaseClient = window.supabase && supabaseConfig && supabaseConfig.url &
   : null;
 
 const seedJobs = [
-  { id:'job-1', ownerId:'seed', title:'Senior Product Designer', company:'Northstar', location:'New York, NY', workMode:'Hybrid', jobType:'Full-time', salary:'$140k – $170k', description:'Northstar is looking for a Senior Product Designer to shape thoughtful experiences used by millions.\n\nYou will lead design from discovery through delivery, partner closely with product and engineering, and help evolve a distinctive design system.\n\nWhat you bring:\n• 5+ years of product design experience\n• Strong systems thinking and prototyping skills\n• Clear communication and collaborative leadership', applyMethod:'site', applyTarget:'', createdAt:Date.now()-86400000 },
-  { id:'job-2', ownerId:'seed', title:'Frontend Engineer', company:'Prisma', location:'Remote', workMode:'Remote', jobType:'Full-time', salary:'$155k – $185k', description:'Join our frontend team building fast, accessible tools for modern engineering teams.\n\nYou will own core product surfaces, improve performance, and collaborate with designers and infrastructure engineers.\n\nRequirements:\n• Deep JavaScript and TypeScript knowledge\n• Experience with React and component architecture\n• An eye for polish and product quality', applyMethod:'link', applyTarget:'https://example.com/careers/frontend', createdAt:Date.now()-172800000 },
-  { id:'job-3', ownerId:'seed', title:'Growth Marketing Lead', company:'Vela', location:'Austin, TX', workMode:'On-site', jobType:'Full-time', salary:'$120k – $145k', description:'Vela is hiring a Growth Marketing Lead to build the next chapter of our customer acquisition strategy.\n\nOwn experiments across content, lifecycle, partnerships, and paid channels. Turn insights into repeatable programs and a thriving community.\n\nYou bring 6+ years of growth experience, sharp analysis, and a bias toward testing.', applyMethod:'email', applyTarget:'careers@vela.example', createdAt:Date.now()-259200000 },
-  { id:'job-4', ownerId:'seed', title:'Customer Success Manager', company:'Arcwell', location:'Denver, CO', workMode:'Hybrid', jobType:'Full-time', salary:'$95k – $115k', description:'Help ambitious teams get lasting value from Arcwell.\n\nYou will guide enterprise customers through onboarding, adoption, and renewal while acting as their internal advocate.\n\nPrior customer success, account management, or consulting experience is required.', applyMethod:'site', applyTarget:'', createdAt:Date.now()-345600000 },
-  { id:'job-5', ownerId:'seed', title:'Brand & Content Strategist', company:'Common Good', location:'Remote', workMode:'Remote', jobType:'Contract', salary:'$70–$95 / hour', description:'Create category-defining stories for a new generation of responsible organizations.\n\nThis 6-month contract includes brand narrative, editorial planning, campaign concepts, and team workshops.\n\nWe are looking for 4+ years of brand or editorial strategy experience.', applyMethod:'link', applyTarget:'https://example.com/jobs/brand-strategist', createdAt:Date.now()-432000000 }
+  { id:'job-1', ownerId:'seed', title:'Senior Product Designer', company:'Northstar', location:'New York, NY', jobType:'Full-time', salary:'$140k – $170k', description:'Northstar is looking for a Senior Product Designer to shape thoughtful experiences used by millions.\n\nYou will lead design from discovery through delivery, partner closely with product and engineering, and help evolve a distinctive design system.\n\nWhat you bring:\n• 5+ years of product design experience\n• Strong systems thinking and prototyping skills\n• Clear communication and collaborative leadership', applyMethod:'site', applyTarget:'', createdAt:Date.now()-86400000 },
+  { id:'job-2', ownerId:'seed', title:'Frontend Engineer', company:'Prisma', location:'Worldwide', jobType:'Full-time', salary:'$155k – $185k', description:'Join our frontend team building fast, accessible tools for modern engineering teams.\n\nYou will own core product surfaces, improve performance, and collaborate with designers and infrastructure engineers.\n\nRequirements:\n• Deep JavaScript and TypeScript knowledge\n• Experience with React and component architecture\n• An eye for polish and product quality', applyMethod:'link', applyTarget:'https://example.com/careers/frontend', createdAt:Date.now()-172800000 },
+  { id:'job-3', ownerId:'seed', title:'Growth Marketing Lead', company:'Vela', location:'Austin, TX', jobType:'Full-time', salary:'$120k – $145k', description:'Vela is hiring a Growth Marketing Lead to build the next chapter of our customer acquisition strategy.\n\nOwn experiments across content, lifecycle, partnerships, and paid channels. Turn insights into repeatable programs and a thriving community.\n\nYou bring 6+ years of growth experience, sharp analysis, and a bias toward testing.', applyMethod:'email', applyTarget:'careers@vela.example', createdAt:Date.now()-259200000 },
+  { id:'job-4', ownerId:'seed', title:'Customer Success Manager', company:'Arcwell', location:'Denver, CO', jobType:'Full-time', salary:'$95k – $115k', description:'Help ambitious teams get lasting value from Arcwell.\n\nYou will guide enterprise customers through onboarding, adoption, and renewal while acting as their internal advocate.\n\nPrior customer success, account management, or consulting experience is required.', applyMethod:'site', applyTarget:'', createdAt:Date.now()-345600000 },
+  { id:'job-5', ownerId:'seed', title:'Brand & Content Strategist', company:'Common Good', location:'Worldwide', jobType:'Contract', salary:'$70–$95 / hour', description:'Create category-defining stories for a new generation of responsible organizations.\n\nThis 6-month contract includes brand narrative, editorial planning, campaign concepts, and team workshops.\n\nWe are looking for 4+ years of brand or editorial strategy experience.', applyMethod:'link', applyTarget:'https://example.com/jobs/brand-strategist', createdAt:Date.now()-432000000 }
 ];
 
 function read(key, fallback) {
@@ -69,6 +69,7 @@ function initData() {
 
 let currentUser = supabaseClient ? null : read(DB.session, null);
 let selectedJobId = null;
+let localJobsOnly = false;
 let savedJobIds = new Set(read('hired_saved_jobs', []));
 let remoteJobs = [];
 let remoteApplications = [];
@@ -81,7 +82,7 @@ let authMode = 'register';
 function mapRemoteJob(row) {
   return {
     id: row.id, ownerId: row.owner_id, title: row.title, company: row.company,
-    location: row.location, workMode: row.work_mode, jobType: row.job_type,
+    location: row.location, jobType: row.job_type,
     isLocalJob: row.is_local || false,
     salary: row.salary, description: row.description, applyMethod: row.apply_method,
     applyTarget: row.apply_target, createdAt: Date.parse(row.created_at)
@@ -112,7 +113,7 @@ async function migrateLegacyOwnedJobs(authUser) {
   if (!legacyJobs.length) return;
   const result=await supabaseClient.from('jobs').upsert(legacyJobs.map(job=>({
     legacy_id:String(job.id),owner_id:authUser.id,title:job.title,company:job.company,
-    location:job.location,work_mode:job.workMode,job_type:job.jobType,salary:job.salary || '',
+    location:job.location,job_type:job.jobType,salary:job.salary || '',
     description:job.description,apply_method:job.applyMethod,apply_target:job.applyTarget || '',
     is_local:job.isLocalJob || false
   })),{onConflict:'legacy_id',ignoreDuplicates:true});
@@ -361,12 +362,16 @@ $('#remove-profile-photo').addEventListener('click',async ()=>{
 
 function setRoute(hash) {
   const route=hash.replace('#','') || 'jobs';
+  localJobsOnly=route==='localjobs';
+  $('#jobs-eyebrow').textContent=localJobsOnly?'FIND WORK IN YOUR COMMUNITY':'DISCOVER YOUR NEXT ROLE';
+  $('#jobs-title').innerHTML=localJobsOnly?'Find local work <em>near you.</em>':'Find work that <em>matters.</em>';
   document.querySelectorAll('.view').forEach(view=>view.hidden=true);
   document.querySelectorAll('.nav-link').forEach(link=>link.classList.toggle('active',link.dataset.route===route));
   if (route==='about') $('#about-view').hidden=false;
   else if (route==='applied') $('#applied-view').hidden=false;
   else if (route==='myjobs') $('#myjobs-view').hidden=false;
   else $('#jobs-view').hidden=false;
+  if (route==='jobs' || localJobsOnly) renderJobs();
   if (route==='applied') renderApplied();
   if (route==='myjobs') renderOwnerJobs();
 }
@@ -389,17 +394,17 @@ function renderAll(){ renderJobs(); renderApplied(); renderOwnerJobs(); }
 function syncJobTypeFilter(){
   const filter=$('#type-filter');
   const selected=filter.value;
-  const jobTypes=[...new Set(['Full-time','Part-time','Contract',...getJobs().map(job=>job.jobType).filter(Boolean)])];
+  const visibleJobs=getJobs().filter(job=>!localJobsOnly || job.isLocalJob);
+  const jobTypes=[...new Set(['Full-time','Part-time','Contract',...visibleJobs.map(job=>job.jobType).filter(Boolean)])];
   filter.replaceChildren(new Option('Any type',''),...jobTypes.map(type=>new Option(type,type)));
   if (jobTypes.includes(selected)) filter.value=selected;
 }
 function filteredJobs(){
   const search=$('#search-input').value.trim().toLowerCase();
   const type=$('#type-filter').value;
-  const mode=$('#mode-filter').value;
   return getJobs().filter(job=>
     (!search || [job.title,job.company,job.location,job.jobType,job.description].join(' ').toLowerCase().includes(search)) &&
-    (!type || job.jobType===type) && (!mode || job.workMode===mode));
+    (!type || job.jobType===type) && (!localJobsOnly || job.isLocalJob));
 }
 function renderJobs(){
   syncJobTypeFilter();
@@ -409,8 +414,8 @@ function renderJobs(){
     <button class="job-card ${job.id===selectedJobId?'active':''}" data-job-id="${job.id}">
       <div class="job-card-head"><div class="company-logo" style="background:${companyColor(job.company)}">${escapeHtml(job.company.charAt(0).toUpperCase())}</div>
       <div class="job-card-copy"><h3>${escapeHtml(job.title)}</h3><p>${escapeHtml(job.company)} · ${escapeHtml(job.location)}</p></div><span class="job-card-time">${relativeTime(job.createdAt)}</span></div>
-      <div class="job-card-meta"><span class="tag">${escapeHtml(job.jobType)}</span><span class="tag">${escapeHtml(job.workMode)}</span>${job.isLocalJob?'<span class="tag local-tag">Local</span>':''}${job.salary?`<span class="tag salary">${escapeHtml(job.salary)}</span>`:''}</div>
-    </button>`).join(''):`<div class="empty-state"><div><h3>No matching jobs</h3><p>Try changing your search or filters.</p></div></div>`;
+      <div class="job-card-meta"><span class="tag">${escapeHtml(job.jobType)}</span>${job.isLocalJob?'<span class="tag local-tag">Local</span>':''}${job.salary?`<span class="tag salary">${escapeHtml(job.salary)}</span>`:''}</div>
+    </button>`).join(''):`<div class="empty-state"><div><h3>${localJobsOnly?'No local jobs found':'No matching jobs'}</h3><p>${localJobsOnly?'Try another search or check back later.':'Try changing your search or filters.'}</p></div></div>`;
   document.querySelectorAll('.job-card').forEach(card=>card.addEventListener('click',()=>{selectedJobId=card.dataset.jobId;renderJobs();}));
   renderJobDetail();
 }
@@ -433,14 +438,14 @@ function renderJobDetail(){
       <div class="company-logo" style="background:${companyColor(job.company)}">${escapeHtml(job.company.charAt(0).toUpperCase())}</div>
       <div><h2>${escapeHtml(job.title)}</h2><p>${escapeHtml(job.company)} · ${escapeHtml(job.location)}</p></div></div>
       <div class="detail-actions">${applyControl}<button class="save-button ${savedJobIds.has(job.id)?'saved':''}" id="save-button" aria-label="Save job">${savedJobIds.has(job.id)?'★':'☆'}</button></div></div>
-      <div class="detail-tags"><span class="tag">${escapeHtml(job.workMode)}</span><span class="tag">${escapeHtml(job.jobType)}</span>${job.isLocalJob?'<span class="tag local-tag">Local job</span>':''}${job.salary?`<span class="tag salary">${escapeHtml(job.salary)}</span>`:''}</div>
+      <div class="detail-tags"><span class="tag">${escapeHtml(job.jobType)}</span>${job.isLocalJob?'<span class="tag local-tag">Local job</span>':''}${job.salary?`<span class="tag salary">${escapeHtml(job.salary)}</span>`:''}</div>
       <div class="detail-section"><h3>About the role</h3><p>${escapeHtml(job.description)}</p></div>
       ${job.ownerId!==currentUser.id && job.applyMethod==='email'?`<div class="detail-section"><h3>How to apply</h3><p>Send your application to <strong>${escapeHtml(job.applyTarget)}</strong></p></div>`:''}</div>`;
   if ($('#apply-button')) $('#apply-button').addEventListener('click',()=>openApplyModal(job));
   $('#save-button').addEventListener('click',()=>{savedJobIds.has(job.id)?savedJobIds.delete(job.id):savedJobIds.add(job.id);write('hired_saved_jobs',[...savedJobIds]);renderJobDetail();});
 }
-['search-input','type-filter','mode-filter'].forEach(id=>$('#'+id).addEventListener(id==='search-input'?'input':'change',renderJobs));
-$('#clear-filters').addEventListener('click',()=>{$('#search-input').value='';$('#type-filter').value='';$('#mode-filter').value='';renderJobs();});
+['search-input','type-filter'].forEach(id=>$('#'+id).addEventListener(id==='search-input'?'input':'change',renderJobs));
+$('#clear-filters').addEventListener('click',()=>{$('#search-input').value='';$('#type-filter').value='';renderJobs();});
 
 function openApplyModal(job){
   if (job.ownerId===currentUser.id) return;
@@ -610,17 +615,22 @@ function renderOwnerJobs(){
   }));
 }
 
-function openJobModal(){
+function openJobModal(isLocalJob=false){
   $('#job-form').reset();
+  $('#job-form').elements.isLocalJob.checked=isLocalJob;
   $('#apply-target-field').hidden=true;
   $('#custom-job-type-field').hidden=true;
   $('#job-form').elements.customJobType.required=false;
   $('#job-error').textContent='';
+  $('#post-title').textContent=isLocalJob?'Post a local job':'Post a job';
+  $('#post-eyebrow').textContent=isLocalJob?'LOCAL OPPORTUNITY · AVAILABLE TO EVERY ACCOUNT':'NEW OPPORTUNITY · AVAILABLE TO EVERY ACCOUNT';
   $('#job-modal').hidden=false;
   $('#job-form').elements.title.focus();
 }
-$('#post-job-button').addEventListener('click',openJobModal);
-$('#post-job-button-2').addEventListener('click',openJobModal);
+$('#post-job-button').addEventListener('click',()=>openJobModal());
+$('#post-job-button-2').addEventListener('click',()=>openJobModal());
+$('#post-local-job-button').addEventListener('click',()=>openJobModal(true));
+$('#post-local-job-button-2').addEventListener('click',()=>openJobModal(true));
 $('#apply-method').addEventListener('change',event=>{
   const field=$('#apply-target-field');
   const label=$('#apply-target-label');
@@ -649,7 +659,7 @@ $('#job-form').addEventListener('submit',async event=>{
     :data.applyMethod==='email'?data.applyTarget.trim().toLowerCase():'';
   const job={
     ownerId:currentUser.id,title:data.title.trim(),company:data.company.trim(),
-    location:data.location.trim(),workMode:data.workMode,
+    location:data.location.trim(),
     jobType:data.jobType==='other'?data.customJobType.trim():data.jobType,
     isLocalJob:data.isLocalJob==='on',salary:data.salary.trim(),
     description:data.description.trim(),applyMethod:data.applyMethod,applyTarget:normalizedApplyTarget,createdAt:Date.now()
@@ -658,7 +668,7 @@ $('#job-form').addEventListener('submit',async event=>{
     try {
       const result=await supabaseClient.from('jobs').insert({
         owner_id:job.ownerId,title:job.title,company:job.company,location:job.location,
-        work_mode:job.workMode,job_type:job.jobType,salary:job.salary,description:job.description,
+        job_type:job.jobType,salary:job.salary,description:job.description,
         apply_method:job.applyMethod,apply_target:job.applyTarget,is_local:job.isLocalJob
       }).select().single();
       if (result.error) throw result.error;
@@ -675,7 +685,7 @@ $('#job-form').addEventListener('submit',async event=>{
   }
   $('#job-modal').hidden=true;
   renderAll();
-  location.hash='#jobs';
+  location.hash=job.isLocalJob?'#localjobs':'#jobs';
   showToast('Job published');
 });
 

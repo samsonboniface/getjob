@@ -16,7 +16,6 @@ create table if not exists public.jobs (
   title text not null,
   company text not null default 'Not specified',
   location text not null,
-  work_mode text not null default 'Not specified' check (work_mode in ('Remote', 'On-site', 'Hybrid', 'Not specified')),
   job_type text not null check (length(btrim(job_type)) > 0),
   is_local boolean not null default false,
   salary text not null default '',
@@ -28,10 +27,6 @@ create table if not exists public.jobs (
 alter table public.jobs add column if not exists legacy_id text;
 alter table public.jobs add column if not exists is_local boolean not null default false;
 alter table public.jobs alter column company set default 'Not specified';
-alter table public.jobs alter column work_mode set default 'Not specified';
-alter table public.jobs drop constraint if exists jobs_work_mode_check;
-alter table public.jobs
-  add constraint jobs_work_mode_check check (work_mode in ('Remote', 'On-site', 'Hybrid', 'Not specified'));
 alter table public.jobs drop constraint if exists jobs_job_type_check;
 alter table public.jobs
   add constraint jobs_job_type_check check (length(btrim(job_type)) > 0);
