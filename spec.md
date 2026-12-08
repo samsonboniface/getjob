@@ -16,6 +16,8 @@ Location / work mode (e.g., Remote, On-site, Hybrid)
 
 Job type (e.g., Full-time, Part-time, Contract)
 
+Optionally mark the listing as a local job. Job posters can also describe any other job type.
+
 Salary / pay (optional)
 
 Job description & requirements
@@ -36,13 +38,13 @@ An "Apply on Site" button/form (sends their application directly to the job owne
 The external application link or application email/instructions set by the job owner.
 
 4. Applying & Job Owner Seeing Applications
-Submitting an application: When a logged-in job seeker applies through the site, they submit their details (name, email, phone number, message/cover note, and an optional resume/portfolio link) to that specific job.
+Submitting an application: When a logged-in job seeker applies through the site, they submit their name, email, and phone number. For normal jobs, they can optionally upload a PDF or Word CV and add a cover note. For local jobs, they describe their relevant experience instead of adding a cover note. The application is linked to that specific job.
 
 Job owner inbox / applicants view:
 
 Only the owner of that job can view applications sent to their listing.
 
-In a "My Jobs" / "Applicants" section, the job owner sees each job they posted, how many people applied, and the list of applicants (who applied, when they applied, their contact info, message/resume link, and status like New, Reviewed, Shortlisted).
+In a "My Jobs" / "Applicants" section, the job owner sees each job they posted, how many people applied, and the list of applicants (who applied, when they applied, their contact info, cover note or local-job experience, downloadable CV when provided, and status like New, Reviewed, Shortlisted).
 
 Job seeker confirmation: The applicant sees a confirmation that their application was sent and can check jobs they have already applied to so they don't apply twice by mistake.
 

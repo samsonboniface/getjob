@@ -11,7 +11,7 @@
   <div id="auth-gate" class="auth-gate">
     <header class="auth-nav">
       <a class="brand" href="#" aria-label="Hired home">
-        <span class="brand-logo">G</span>etjobs
+        <span class="brand-logo">G</span>GETJOB
 
       </a>
       <button class="text-button" id="auth-switch">Log in</button>
@@ -82,6 +82,7 @@
         <a href="#jobs" data-route="jobs" class="nav-link active">Find jobs</a>
         <a href="#applied" data-route="applied" class="nav-link">My applications</a>
         <a href="#myjobs" data-route="myjobs" class="nav-link">My jobs</a>
+        <a href="#about" data-route="about" class="nav-link">About</a>
       </nav>
       <div class="header-actions">
         <button class="post-button" id="post-job-button"><span>+</span> Post a job</button>
@@ -126,6 +127,31 @@
         </div>
       </section>
 
+      <section id="about-view" class="view" hidden>
+        <div class="about-hero">
+          <p class="eyebrow">ABOUT GETJOB</p>
+          <h1>Better connections.<br><em>Better work.</em></h1>
+          <p>GETJOB brings people looking for meaningful work together with teams looking for great talent.</p>
+        </div>
+        <div class="about-content">
+          <article class="about-card">
+            <p class="eyebrow">FOR JOB SEEKERS</p>
+            <h2>Find a role that fits</h2>
+            <p>Explore opportunities, search by keyword and job type, and see exactly how to apply. Keep track of your applications in one place.</p>
+          </article>
+          <article class="about-card">
+            <p class="eyebrow">FOR EMPLOYERS</p>
+            <h2>Meet your next teammate</h2>
+            <p>Share a role with the GETJOB community, receive applications, and review candidates from your employer dashboard.</p>
+          </article>
+          <article class="about-card about-card-wide">
+            <p class="eyebrow">HOW IT WORKS</p>
+            <h2>A straightforward way to get connected</h2>
+            <p>Create an account, browse or publish opportunities, and connect through the application method listed on each job. GETJOB helps make the next step in work easier to find.</p>
+          </article>
+        </div>
+      </section>
+
       <section id="applied-view" class="view" hidden>
         <div class="dashboard-heading">
           <div><p class="eyebrow">YOUR ACTIVITY</p><h1>My applications</h1></div>
@@ -150,10 +176,14 @@
       <form id="job-form" novalidate>
         <div class="form-grid">
           <label class="field"><span>Job title</span><input name="title" required placeholder="e.g. Senior Product Designer"></label>
+          <label class="field"><span>Company name</span><input name="company" required placeholder="e.g. Northstar"></label>
           <label class="field"><span>Location</span><input name="location" required placeholder="e.g. New York, NY"></label>
-          <label class="field"><span>Job type</span><select name="jobType" required><option>Full-time</option><option>Part-time</option><option>Contract</option></select></label>
+          <label class="field"><span>Work mode</span><select name="workMode" required><option>Remote</option><option>On-site</option><option>Hybrid</option></select></label>
+          <label class="field"><span>Job type</span><select name="jobType" id="job-type" required><option>Full-time</option><option>Part-time</option><option>Contract</option><option value="other">Other (describe)</option></select></label>
+          <label class="field" id="custom-job-type-field" hidden><span>What kind of job?</span><input name="customJobType" placeholder="e.g. Cleaner, tutor, delivery driver"></label>
           <label class="field"><span>Salary (optional)</span><input name="salary" placeholder="e.g. $120k–$150k"></label>
         </div>
+        <label class="field checkbox-field"><input name="isLocalJob" type="checkbox"><span>Local job <small>Optional — mark this if the opportunity is for your local community.</small></span></label>
         <label class="field"><span>Job description & requirements</span><textarea name="description" required rows="5" placeholder="Tell candidates about the role, team, and what success looks like..."></textarea></label>
         <label class="field"><span>Application method</span><select name="applyMethod" id="apply-method"><option value="site">Apply on this site</option><option value="email">Application email</option><option value="link">External application link</option></select></label>
         <label class="field" id="apply-target-field"><span id="apply-target-label">Application details</span><input name="applyTarget" placeholder="Email or application URL"></label>
@@ -172,8 +202,9 @@
         <label class="field"><span>Full name</span><input name="name" required></label>
         <label class="field"><span>Email address</span><input name="email" type="email" required></label>
         <label class="field"><span>Phone number</span><input name="phone" type="tel" autocomplete="tel" required></label>
-        <label class="field"><span>Resume or portfolio URL (optional)</span><input name="resume" type="url" placeholder="https://"></label>
-        <label class="field"><span>Cover note</span><textarea name="message" required rows="5" placeholder="A few words about why you're a great fit..."></textarea></label>
+        <label class="field" id="apply-resume-field"><span>Upload your CV (optional)</span><input name="resumeFile" type="file" accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"><small class="field-help">PDF or Word document. Maximum 5 MB online; 1 MB in local mode.</small></label>
+        <label class="field" id="apply-experience-field" hidden><span>Relevant experience</span><textarea name="experience" rows="5" placeholder="Describe your experience for this local job..."></textarea></label>
+        <label class="field" id="apply-message-field"><span>Cover note</span><textarea name="message" required rows="5" placeholder="A few words about why you're a great fit..."></textarea></label>
         <p id="apply-error" class="form-error"></p>
         <button class="primary-button full" type="submit">Send application <span>→</span></button>
       </form>

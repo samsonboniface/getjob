@@ -17,7 +17,8 @@ create table if not exists public.jobs (
   company text not null default 'Not specified',
   location text not null,
   work_mode text not null default 'Not specified' check (work_mode in ('Remote', 'On-site', 'Hybrid', 'Not specified')),
-  job_type text not null check (job_type in ('Full-time', 'Part-time', 'Contract')),
+  job_type text not null check (length(btrim(job_type)) > 0),
+  is_local boolean not null default false,
   salary text not null default '',
   description text not null,
   apply_method text not null check (apply_method in ('site', 'email', 'link')),
@@ -25,11 +26,15 @@ create table if not exists public.jobs (
   created_at timestamptz not null default now()
 );
 alter table public.jobs add column if not exists legacy_id text;
+alter table public.jobs add column if not exists is_local boolean not null default false;
 alter table public.jobs alter column company set default 'Not specified';
 alter table public.jobs alter column work_mode set default 'Not specified';
 alter table public.jobs drop constraint if exists jobs_work_mode_check;
 alter table public.jobs
   add constraint jobs_work_mode_check check (work_mode in ('Remote', 'On-site', 'Hybrid', 'Not specified'));
+alter table public.jobs drop constraint if exists jobs_job_type_check;
+alter table public.jobs
+  add constraint jobs_job_type_check check (length(btrim(job_type)) > 0);
 create unique index if not exists jobs_legacy_id_unique on public.jobs (legacy_id);
 
 create table if not exists public.applications (
@@ -40,6 +45,7 @@ create table if not exists public.applications (
   email text not null,
   phone text not null default '',
   resume text not null default '',
+  experience text not null default '',
   message text not null,
   status text not null default 'New' check (status in ('New', 'Reviewed', 'Shortlisted')),
   created_at timestamptz not null default now(),
@@ -47,6 +53,7 @@ create table if not exists public.applications (
 );
 alter table public.applications add column if not exists phone text not null default '';
 alter table public.applications alter column resume set default '';
+alter table public.applications add column if not exists experience text not null default '';
 
 create or replace function public.create_profile_for_new_user()
 returns trigger
@@ -148,6 +155,18 @@ on conflict (id) do update set public = true;
 insert into storage.buckets (id, name, public)
 values ('getjob-site', 'getjob-site', true)
 on conflict (id) do update set public = true;
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values (
+  'application-cvs',
+  'application-cvs',
+  false,
+  5242880,
+  array['application/pdf', 'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document']
+)
+on conflict (id) do update
+set public = false,
+    file_size_limit = 5242880,
+    allowed_mime_types = array['application/pdf', 'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'];
 
 drop policy if exists "Profile photos are publicly readable" on storage.objects;
 create policy "Profile photos are publicly readable"
@@ -175,6 +194,37 @@ create policy "Users can delete their own profile photos"
   on storage.objects for delete to authenticated
   using (
     bucket_id = 'profile-photos'
+    and (storage.foldername(name))[1] = (select auth.uid())::text
+  );
+
+drop policy if exists "Applicants can upload their own CVs" on storage.objects;
+create policy "Applicants can upload their own CVs"
+  on storage.objects for insert to authenticated
+  with check (
+    bucket_id = 'application-cvs'
+    and (storage.foldername(name))[1] = (select auth.uid())::text
+  );
+drop policy if exists "Applicants and job owners can read CVs" on storage.objects;
+create policy "Applicants and job owners can read CVs"
+  on storage.objects for select to authenticated
+  using (
+    bucket_id = 'application-cvs'
+    and (
+      (storage.foldername(name))[1] = (select auth.uid())::text
+      or exists (
+        select 1
+        from public.applications as application
+        join public.jobs as job on job.id = application.job_id
+        where application.resume = storage.objects.name
+          and job.owner_id = (select auth.uid())
+      )
+    )
+  );
+drop policy if exists "Applicants can delete their own uploaded CVs" on storage.objects;
+create policy "Applicants can delete their own uploaded CVs"
+  on storage.objects for delete to authenticated
+  using (
+    bucket_id = 'application-cvs'
     and (storage.foldername(name))[1] = (select auth.uid())::text
   );
 

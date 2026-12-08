@@ -28,6 +28,25 @@ function escapeHtml(value='') {
 function isValidEmail(value) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 }
+function readFileAsDataUrl(file) {
+  return new Promise((resolve,reject)=>{
+    const reader=new FileReader();
+    reader.addEventListener('load',()=>{
+      if (typeof reader.result==='string') resolve(reader.result);
+      else reject(new Error('The selected CV could not be read.'));
+    });
+    reader.addEventListener('error',()=>reject(reader.error || new Error('The selected CV could not be read.')));
+    reader.readAsDataURL(file);
+  });
+}
+async function removeUploadedCv(path) {
+  try {
+    const result=await supabaseClient.storage.from('application-cvs').remove([path]);
+    if (result.error) console.error('Unable to remove CV after application submission failed:',result.error);
+  } catch (error) {
+    console.error('Unable to remove CV after application submission failed:',error);
+  }
+}
 function safeExternalUrl(value) {
   try {
     const url = new URL(value);
@@ -63,6 +82,7 @@ function mapRemoteJob(row) {
   return {
     id: row.id, ownerId: row.owner_id, title: row.title, company: row.company,
     location: row.location, workMode: row.work_mode, jobType: row.job_type,
+    isLocalJob: row.is_local || false,
     salary: row.salary, description: row.description, applyMethod: row.apply_method,
     applyTarget: row.apply_target, createdAt: Date.parse(row.created_at)
   };
@@ -70,7 +90,8 @@ function mapRemoteJob(row) {
 function mapRemoteApplication(row) {
   return {
     id: row.id, jobId: row.job_id, applicantId: row.applicant_id,
-    name: row.name, email: row.email, phone: row.phone || '', resume: row.resume || '', message: row.message,
+    name: row.name, email: row.email, phone: row.phone || '', resume: row.resume || '',
+    experience: row.experience || '', message: row.message || '',
     status: row.status, createdAt: Date.parse(row.created_at)
   };
 }
@@ -92,7 +113,8 @@ async function migrateLegacyOwnedJobs(authUser) {
   const result=await supabaseClient.from('jobs').upsert(legacyJobs.map(job=>({
     legacy_id:String(job.id),owner_id:authUser.id,title:job.title,company:job.company,
     location:job.location,work_mode:job.workMode,job_type:job.jobType,salary:job.salary || '',
-    description:job.description,apply_method:job.applyMethod,apply_target:job.applyTarget || ''
+    description:job.description,apply_method:job.applyMethod,apply_target:job.applyTarget || '',
+    is_local:job.isLocalJob || false
   })),{onConflict:'legacy_id',ignoreDuplicates:true});
   throwOnSupabaseError(result);
 }
@@ -341,7 +363,8 @@ function setRoute(hash) {
   const route=hash.replace('#','') || 'jobs';
   document.querySelectorAll('.view').forEach(view=>view.hidden=true);
   document.querySelectorAll('.nav-link').forEach(link=>link.classList.toggle('active',link.dataset.route===route));
-  if (route==='applied') $('#applied-view').hidden=false;
+  if (route==='about') $('#about-view').hidden=false;
+  else if (route==='applied') $('#applied-view').hidden=false;
   else if (route==='myjobs') $('#myjobs-view').hidden=false;
   else $('#jobs-view').hidden=false;
   if (route==='applied') renderApplied();
@@ -363,22 +386,30 @@ function relativeTime(timestamp){
   return `${days}d ago`;
 }
 function renderAll(){ renderJobs(); renderApplied(); renderOwnerJobs(); }
+function syncJobTypeFilter(){
+  const filter=$('#type-filter');
+  const selected=filter.value;
+  const jobTypes=[...new Set(['Full-time','Part-time','Contract',...getJobs().map(job=>job.jobType).filter(Boolean)])];
+  filter.replaceChildren(new Option('Any type',''),...jobTypes.map(type=>new Option(type,type)));
+  if (jobTypes.includes(selected)) filter.value=selected;
+}
 function filteredJobs(){
   const search=$('#search-input').value.trim().toLowerCase();
   const type=$('#type-filter').value;
   const mode=$('#mode-filter').value;
   return getJobs().filter(job=>
-    (!search || [job.title,job.company,job.location,job.description].join(' ').toLowerCase().includes(search)) &&
+    (!search || [job.title,job.company,job.location,job.jobType,job.description].join(' ').toLowerCase().includes(search)) &&
     (!type || job.jobType===type) && (!mode || job.workMode===mode));
 }
 function renderJobs(){
+  syncJobTypeFilter();
   const jobs=filteredJobs();
   if (!selectedJobId || !jobs.some(job=>job.id===selectedJobId)) selectedJobId=jobs[0]?.id || null;
   $('#job-list').innerHTML=jobs.length?jobs.map(job=>`
     <button class="job-card ${job.id===selectedJobId?'active':''}" data-job-id="${job.id}">
       <div class="job-card-head"><div class="company-logo" style="background:${companyColor(job.company)}">${escapeHtml(job.company.charAt(0).toUpperCase())}</div>
       <div class="job-card-copy"><h3>${escapeHtml(job.title)}</h3><p>${escapeHtml(job.company)} · ${escapeHtml(job.location)}</p></div><span class="job-card-time">${relativeTime(job.createdAt)}</span></div>
-      <div class="job-card-meta"><span class="tag">${escapeHtml(job.jobType)}</span><span class="tag">${escapeHtml(job.workMode)}</span>${job.salary?`<span class="tag salary">${escapeHtml(job.salary)}</span>`:''}</div>
+      <div class="job-card-meta"><span class="tag">${escapeHtml(job.jobType)}</span><span class="tag">${escapeHtml(job.workMode)}</span>${job.isLocalJob?'<span class="tag local-tag">Local</span>':''}${job.salary?`<span class="tag salary">${escapeHtml(job.salary)}</span>`:''}</div>
     </button>`).join(''):`<div class="empty-state"><div><h3>No matching jobs</h3><p>Try changing your search or filters.</p></div></div>`;
   document.querySelectorAll('.job-card').forEach(card=>card.addEventListener('click',()=>{selectedJobId=card.dataset.jobId;renderJobs();}));
   renderJobDetail();
@@ -402,7 +433,7 @@ function renderJobDetail(){
       <div class="company-logo" style="background:${companyColor(job.company)}">${escapeHtml(job.company.charAt(0).toUpperCase())}</div>
       <div><h2>${escapeHtml(job.title)}</h2><p>${escapeHtml(job.company)} · ${escapeHtml(job.location)}</p></div></div>
       <div class="detail-actions">${applyControl}<button class="save-button ${savedJobIds.has(job.id)?'saved':''}" id="save-button" aria-label="Save job">${savedJobIds.has(job.id)?'★':'☆'}</button></div></div>
-      <div class="detail-tags"><span class="tag">${escapeHtml(job.workMode)}</span><span class="tag">${escapeHtml(job.jobType)}</span>${job.salary?`<span class="tag salary">${escapeHtml(job.salary)}</span>`:''}</div>
+      <div class="detail-tags"><span class="tag">${escapeHtml(job.workMode)}</span><span class="tag">${escapeHtml(job.jobType)}</span>${job.isLocalJob?'<span class="tag local-tag">Local job</span>':''}${job.salary?`<span class="tag salary">${escapeHtml(job.salary)}</span>`:''}</div>
       <div class="detail-section"><h3>About the role</h3><p>${escapeHtml(job.description)}</p></div>
       ${job.ownerId!==currentUser.id && job.applyMethod==='email'?`<div class="detail-section"><h3>How to apply</h3><p>Send your application to <strong>${escapeHtml(job.applyTarget)}</strong></p></div>`:''}</div>`;
   if ($('#apply-button')) $('#apply-button').addEventListener('click',()=>openApplyModal(job));
@@ -414,6 +445,12 @@ $('#clear-filters').addEventListener('click',()=>{$('#search-input').value='';$(
 function openApplyModal(job){
   if (job.ownerId===currentUser.id) return;
   const form=$('#apply-form'); form.reset(); form.elements.jobId.value=job.id;
+  const isLocalJob=Boolean(job.isLocalJob);
+  $('#apply-resume-field').hidden=isLocalJob;
+  $('#apply-experience-field').hidden=!isLocalJob;
+  $('#apply-message-field').hidden=isLocalJob;
+  form.elements.experience.required=isLocalJob;
+  form.elements.message.required=!isLocalJob;
   form.elements.name.value=currentUser.name||''; form.elements.email.value=currentUser.email||'';
   $('#apply-error').textContent=''; $('#apply-modal').hidden=false; form.elements.name.focus();
 }
@@ -421,23 +458,68 @@ $('#apply-form').addEventListener('submit',async event=>{
   event.preventDefault();
   const form=event.currentTarget;
   const data=Object.fromEntries(new FormData(form).entries());
-  if (!data.name.trim() || !data.email.trim() || !data.phone.trim() || !data.message.trim()) { $('#apply-error').textContent='Complete every required field before sending.'; return; }
-  if (!isValidEmail(data.email.trim())) { $('#apply-error').textContent='Enter a valid email address.'; return; }
-  if (data.resume.trim() && !safeExternalUrl(data.resume.trim())) { $('#apply-error').textContent='Enter a valid resume or portfolio URL.'; return; }
   const job=getJobs().find(item=>item.id===data.jobId);
+  if (!data.name.trim() || !data.email.trim() || !data.phone.trim()) { $('#apply-error').textContent='Enter your name, email, and phone number.'; return; }
+  if (!isValidEmail(data.email.trim())) { $('#apply-error').textContent='Enter a valid email address.'; return; }
+  if (job?.isLocalJob && !data.experience.trim()) { $('#apply-error').textContent='Describe your relevant experience for this local job.'; return; }
+  if (job && !job.isLocalJob && !data.message.trim()) { $('#apply-error').textContent='Add a short cover note before sending.'; return; }
   if (!job || job.ownerId===currentUser.id) { $('#apply-error').textContent='You cannot apply to a job you posted.'; return; }
   if (alreadyApplied(data.jobId)) { $('#apply-error').textContent='You have already applied to this job.'; return; }
-  const resumeUrl=data.resume.trim()?safeExternalUrl(data.resume.trim()):'';
-  const application={job_id:data.jobId,applicant_id:currentUser.id,name:data.name.trim(),email:data.email.trim(),phone:data.phone.trim(),resume:resumeUrl,message:data.message.trim()};
+  const cvFile=form.elements.resumeFile.files[0];
+  const extension=cvFile?.name.split('.').pop().toLowerCase();
+  const cvMimeTypes={
+    pdf:'application/pdf',
+    doc:'application/msword',
+    docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+  };
+  const maxCvSize=supabaseClient?5*1024*1024:1024*1024;
+  if (cvFile && !Object.prototype.hasOwnProperty.call(cvMimeTypes,extension)) {
+    $('#apply-error').textContent='Upload your CV as a PDF or Word document.';
+    return;
+  }
+  if (cvFile && cvFile.size>maxCvSize) {
+    $('#apply-error').textContent=supabaseClient?'The CV must be 5 MB or smaller.':'The CV must be 1 MB or smaller in local mode.';
+    return;
+  }
+  let resume='';
+  let uploadedCvPath='';
+  if (cvFile && supabaseClient) {
+    uploadedCvPath=`${currentUser.id}/${job.id}/${uid('cv')}.${extension}`;
+    try {
+      const upload=await supabaseClient.storage.from('application-cvs').upload(uploadedCvPath,cvFile,{
+        contentType:cvMimeTypes[extension],upsert:false
+      });
+      if (upload.error) throw upload.error;
+      resume=uploadedCvPath;
+    } catch (error) {
+      $('#apply-error').textContent=error.message || 'Unable to upload your CV.';
+      return;
+    }
+  } else if (cvFile) {
+    try {
+      resume=await readFileAsDataUrl(cvFile);
+    } catch (error) {
+      $('#apply-error').textContent=error.message || 'Unable to read your CV.';
+      return;
+    }
+  }
+  const experience=job.isLocalJob?data.experience.trim():'';
+  const message=job.isLocalJob?'':data.message.trim();
+  const application={
+    job_id:data.jobId,applicant_id:currentUser.id,name:data.name.trim(),email:data.email.trim(),
+    phone:data.phone.trim(),resume,experience,message
+  };
   if (supabaseClient) {
     try {
       const result=await supabaseClient.from('applications').insert(application).select().single();
       if (result.error) {
+        if (uploadedCvPath) await removeUploadedCv(uploadedCvPath);
         $('#apply-error').textContent=result.error.code==='23505'?'You have already applied to this job.':result.error.message;
         return;
       }
       remoteApplications.unshift(mapRemoteApplication(result.data));
     } catch (error) {
+      if (uploadedCvPath) await removeUploadedCv(uploadedCvPath);
       $('#apply-error').textContent=error.message || 'Unable to send your application.';
       return;
     }
@@ -445,10 +527,15 @@ $('#apply-form').addEventListener('submit',async event=>{
     const applications=getApplications();
     applications.push({
       id:uid('application'),jobId:data.jobId,applicantId:currentUser.id,
-      name:data.name.trim(),email:data.email.trim(),phone:data.phone.trim(),resume:resumeUrl,
-      message:data.message.trim(),status:'New',createdAt:Date.now()
+      name:data.name.trim(),email:data.email.trim(),phone:data.phone.trim(),resume,
+      experience,message,status:'New',createdAt:Date.now()
     });
-    write(DB.applications,applications);
+    try {
+      write(DB.applications,applications);
+    } catch (error) {
+      $('#apply-error').textContent='Unable to save this application locally. Try a smaller CV file or configure cloud storage.';
+      return;
+    }
   }
   $('#apply-modal').hidden=true; renderAll(); showToast('Application sent successfully');
 });
@@ -470,7 +557,7 @@ function renderOwnerJobs(){
     const applicants=applications.filter(app=>app.jobId===job.id);
     return `<article class="owner-card"><div class="owner-card-head"><div><h3>${escapeHtml(job.title)}</h3><p>${escapeHtml(job.company)} · ${escapeHtml(job.location)}</p></div><div class="count">${applicants.length}</div></div>
       ${applicants.length?applicants.map(app=>`
-        <div class="applicant"><div class="applicant-avatar">${escapeHtml(app.name.charAt(0).toUpperCase())}</div><div><strong>${escapeHtml(app.name)}</strong><small>${escapeHtml(app.email)} · ${escapeHtml(app.phone || 'Phone not provided')} · Applied ${relativeTime(app.createdAt)}</small>${safeExternalUrl(app.resume)?`<small><a href="${escapeHtml(safeExternalUrl(app.resume))}" target="_blank" rel="noopener">${escapeHtml(app.resume)}</a></small>`:''}<p class="applicant-message">${escapeHtml(app.message)}</p></div>
+        <div class="applicant"><div class="applicant-avatar">${escapeHtml(app.name.charAt(0).toUpperCase())}</div><div><strong>${escapeHtml(app.name)}</strong><small>${escapeHtml(app.email)} · ${escapeHtml(app.phone || 'Phone not provided')} · Applied ${relativeTime(app.createdAt)}</small>${safeExternalUrl(app.resume)?`<small><a href="${escapeHtml(safeExternalUrl(app.resume))}" target="_blank" rel="noopener">Resume link</a></small>`:app.resume?`<button type="button" class="cv-download-button" data-app-id="${escapeHtml(app.id)}">Download CV</button>`:''}<p class="applicant-message">${job.isLocalJob?`<strong>Relevant experience:</strong> ${escapeHtml(app.experience || 'Not provided')}`:escapeHtml(app.message)}</p></div>
         <select class="applicant-status" data-app-id="${app.id}" aria-label="Applicant status"><option ${app.status==='New'?'selected':''}>New</option><option ${app.status==='Reviewed'?'selected':''}>Reviewed</option><option ${app.status==='Shortlisted'?'selected':''}>Shortlisted</option></select></div>`).join(''):'<div class="empty-state" style="min-height:120px"><p>No applications yet.</p></div>'}
     </article>`;
   }).join(''):`<div class="empty-state" style="grid-column:1/-1"><div><h3>You haven't posted any jobs</h3><p>Post your first role and start receiving applications.</p></div></div>`;
@@ -488,11 +575,46 @@ function renderOwnerJobs(){
     if (!supabaseClient) write(DB.applications,apps);
     showToast('Applicant status updated');
   }));
+  document.querySelectorAll('.cv-download-button').forEach(button=>button.addEventListener('click',async ()=>{
+    const application=getApplications().find(item=>item.id===button.dataset.appId);
+    if (!application || !application.resume) return;
+    if (application.resume.startsWith('data:')) {
+      const link=document.createElement('a');
+      link.href=application.resume;
+      link.download='applicant-cv';
+      link.click();
+      return;
+    }
+    if (!supabaseClient) {
+      showToast('This CV is unavailable in local mode.');
+      return;
+    }
+    const cvWindow=window.open('about:blank','_blank');
+    if (!cvWindow) {
+      showToast('Allow pop-ups to download this CV.');
+      return;
+    }
+    cvWindow.opener=null;
+    button.disabled=true;
+    try {
+      const result=await supabaseClient.storage.from('application-cvs')
+        .createSignedUrl(application.resume,60,{download:true});
+      if (result.error) throw result.error;
+      cvWindow.location.href=result.data.signedUrl;
+    } catch (error) {
+      cvWindow.close();
+      showToast(`Unable to open CV: ${error.message || 'Please try again.'}`);
+    } finally {
+      button.disabled=false;
+    }
+  }));
 }
 
 function openJobModal(){
   $('#job-form').reset();
   $('#apply-target-field').hidden=true;
+  $('#custom-job-type-field').hidden=true;
+  $('#job-form').elements.customJobType.required=false;
   $('#job-error').textContent='';
   $('#job-modal').hidden=false;
   $('#job-form').elements.title.focus();
@@ -506,12 +628,19 @@ $('#apply-method').addEventListener('change',event=>{
   label.textContent=event.target.value==='email'?'Application email':'Application URL';
   $('#job-form').elements.applyTarget.placeholder=event.target.value==='email'?'careers@company.com':'https://';
 });
+$('#job-type').addEventListener('change',event=>{
+  const isCustom=event.target.value==='other';
+  $('#custom-job-type-field').hidden=!isCustom;
+  $('#job-form').elements.customJobType.required=isCustom;
+  if (isCustom) $('#job-form').elements.customJobType.focus();
+});
 
 $('#job-form').addEventListener('submit',async event=>{
   event.preventDefault();
   const form=event.currentTarget;
   const data=Object.fromEntries(new FormData(form).entries());
-  if (!data.title.trim() || !data.location.trim() || !data.description.trim()) { $('#job-error').textContent='Complete all required job fields.'; return; }
+  if (!data.title.trim() || !data.company.trim() || !data.location.trim() || !data.description.trim()) { $('#job-error').textContent='Complete all required job fields.'; return; }
+  if (data.jobType==='other' && !data.customJobType.trim()) { $('#job-error').textContent='Describe what kind of job you are posting.'; return; }
   if (data.applyMethod!=='site' && !data.applyTarget.trim()) { $('#job-error').textContent=data.applyMethod==='email'?'Enter an application email.':'Enter an external application URL.'; return; }
   if (data.applyMethod==='email' && !isValidEmail(data.applyTarget.trim())) { $('#job-error').textContent='Enter a valid application email.'; return; }
   if (data.applyMethod==='link' && !safeExternalUrl(data.applyTarget.trim())) { $('#job-error').textContent='Enter a valid application URL beginning with http:// or https://.'; return; }
@@ -519,8 +648,10 @@ $('#job-form').addEventListener('submit',async event=>{
     ?safeExternalUrl(data.applyTarget.trim())
     :data.applyMethod==='email'?data.applyTarget.trim().toLowerCase():'';
   const job={
-    ownerId:currentUser.id,title:data.title.trim(),company:'Not specified',
-    location:data.location.trim(),workMode:'Not specified',jobType:data.jobType,salary:data.salary.trim(),
+    ownerId:currentUser.id,title:data.title.trim(),company:data.company.trim(),
+    location:data.location.trim(),workMode:data.workMode,
+    jobType:data.jobType==='other'?data.customJobType.trim():data.jobType,
+    isLocalJob:data.isLocalJob==='on',salary:data.salary.trim(),
     description:data.description.trim(),applyMethod:data.applyMethod,applyTarget:normalizedApplyTarget,createdAt:Date.now()
   };
   if (supabaseClient) {
@@ -528,7 +659,7 @@ $('#job-form').addEventListener('submit',async event=>{
       const result=await supabaseClient.from('jobs').insert({
         owner_id:job.ownerId,title:job.title,company:job.company,location:job.location,
         work_mode:job.workMode,job_type:job.jobType,salary:job.salary,description:job.description,
-        apply_method:job.applyMethod,apply_target:job.applyTarget
+        apply_method:job.applyMethod,apply_target:job.applyTarget,is_local:job.isLocalJob
       }).select().single();
       if (result.error) throw result.error;
       const savedJob=mapRemoteJob(result.data);
