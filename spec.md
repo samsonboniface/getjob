@@ -46,7 +46,7 @@ Job owner inbox / applicants view:
 
 Only the owner of that job can view applications sent to their listing.
 
-In a "My Jobs" / "Applicants" section, the job owner sees each job they posted, how many people applied, and the list of applicants (who applied, when they applied, their contact info, cover note or local-job experience, downloadable CV when provided, and status like New, Reviewed, Shortlisted).
+In a "My Jobs" / "Applicants" section, the job owner sees each job they posted, how many people applied, and the list of applicants (who applied, when they applied, their contact info, cover note or local-job experience, downloadable CV when provided, and status: New, Reviewed, Shortlisted, or Approved).
 
 Job seeker confirmation: The applicant sees a confirmation that their application was sent and can check jobs they have already applied to so they don't apply twice by mistake.
 
@@ -70,3 +70,16 @@ Seeker applies
 → application saved under that jobId 
 →
 → owner sees the applicant in their dashboard.
+
+6. Premium Job Posting
+Each account gets 5 lifetime job posts. After those are used, publishing more jobs requires GETJOB Premium at ₦10,000 per month. The posting limit is enforced in Supabase so it also applies to direct database requests; deleting a job does not restore a free post.
+
+To enable paid checkout:
+
+1. Run the updated `supabase-schema.sql` in the Supabase SQL editor.
+2. Create a monthly Paystack plan priced at NGN 10,000 and note its plan code.
+3. Configure these Supabase Edge Function secrets: `PAYSTACK_SECRET_KEY`, `PAYSTACK_PLAN_CODE`, and `GETJOB_SITE_URL` (the public HTTPS URL of the deployed GETJOB site). Supabase supplies its project URL and keys automatically; never put the Paystack secret in browser code.
+4. Deploy `initialize-premium-checkout` and `verify-premium-payment` with JWT verification enabled. Deploy `paystack-webhook` without JWT verification; it authenticates Paystack requests using the webhook signature (`supabase functions deploy paystack-webhook --no-verify-jwt`).
+5. In Paystack, configure the webhook URL as `https://<project-ref>.supabase.co/functions/v1/paystack-webhook` and subscribe to `charge.success`, `subscription.create`, `subscription.disable`, and `subscription.not_renew`.
+
+The browser only starts checkout and displays plan status. Supabase verifies each charge with Paystack and updates the posting entitlement; webhook events keep recurring subscription status in sync.

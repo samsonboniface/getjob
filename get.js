@@ -6,7 +6,9 @@ const DB = {
 };
 const supabaseConfig = window.GETJOB_SUPABASE_CONFIG;
 const supabaseClient = window.supabase && supabaseConfig && supabaseConfig.url && supabaseConfig.anonKey
-  ? window.supabase.createClient(supabaseConfig.url, supabaseConfig.anonKey)
+  ? window.supabase.createClient(supabaseConfig.url, supabaseConfig.anonKey, {
+    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
+  })
   : null;
 
 const seedJobs = [
@@ -111,44 +113,83 @@ async function migrateLegacyOwnedJobs(authUser) {
   const legacyJobs=read(DB.jobs,seedJobs)
     .filter(job=>legacyIds.has(job.ownerId) && job.id);
   if (!legacyJobs.length) return;
-  const result=await supabaseClient.from('jobs').upsert(legacyJobs.map(job=>({
-    legacy_id:String(job.id),owner_id:authUser.id,title:job.title,company:job.company,
-    location:job.location,job_type:job.jobType,salary:job.salary || '',
-    description:job.description,apply_method:job.applyMethod,apply_target:job.applyTarget || '',
-    is_local:job.isLocalJob || false
-  })),{onConflict:'legacy_id',ignoreDuplicates:true});
-  throwOnSupabaseError(result);
+  for (const job of legacyJobs) {
+    const result=await supabaseClient.from('jobs').upsert({
+      legacy_id:String(job.id),owner_id:authUser.id,title:job.title,company:job.company,
+      location:job.location,job_type:job.jobType,salary:job.salary || '',
+      description:job.description,apply_method:job.applyMethod,apply_target:job.applyTarget || '',
+      is_local:job.isLocalJob || false
+    },{onConflict:'legacy_id',ignoreDuplicates:true});
+    if (result.error?.message?.includes('PREMIUM_REQUIRED')) {
+      showToast('Upgrade to Premium to migrate additional existing job posts.');
+      break;
+    }
+    throwOnSupabaseError(result);
+  }
 }
 async function loadRemoteData() {
-  const [jobsResult, applicationsResult] = await Promise.all([
-    supabaseClient.from('jobs').select('*').order('created_at', { ascending: false }),
-    supabaseClient.from('applications').select('*').order('created_at', { ascending: false })
-  ]);
+  const jobsResult=await supabaseClient.from('jobs').select('*').order('created_at',{ascending:false});
   remoteJobs = throwOnSupabaseError(jobsResult).map(mapRemoteJob);
-  remoteApplications = throwOnSupabaseError(applicationsResult).map(mapRemoteApplication);
+  const ownedJobIds=remoteJobs.filter(job=>job.ownerId===currentUser.id).map(job=>job.id);
+  const ownerApplicationsRequest=ownedJobIds.length
+    ?supabaseClient.from('applications').select('*').in('job_id',ownedJobIds)
+    :Promise.resolve({data:[],error:null});
+  const [ownerApplicationsResult, applicantApplicationsResult]=await Promise.all([
+    ownerApplicationsRequest,
+    supabaseClient.from('applications').select('*').eq('applicant_id',currentUser.id)
+  ]);
+  const applicationRows=[
+    ...throwOnSupabaseError(ownerApplicationsResult),
+    ...throwOnSupabaseError(applicantApplicationsResult)
+  ];
+  remoteApplications=[...new Map(applicationRows.map(row=>[row.id,mapRemoteApplication(row)])).values()];
+  try {
+    const entitlementResult=await supabaseClient.from('job_posting_entitlements')
+      .select('job_posts_used,premium_until').eq('user_id',currentUser.id).maybeSingle();
+    const entitlement=throwOnSupabaseError(entitlementResult);
+    currentUser.jobPostsUsed=Number(entitlement?.job_posts_used || 0);
+    currentUser.premiumUntil=entitlement?.premium_until || '';
+  } catch (error) {
+    showRemoteError(error);
+  }
   renderAll();
 }
 async function activateRemoteUser(authUser) {
-  const profileResult = await supabaseClient.from('profiles')
-    .select('id, full_name, role, profile_photo_url, profile_photo_path')
-    .eq('id', authUser.id).maybeSingle();
-  const profile = throwOnSupabaseError(profileResult);
   const metadata = authUser.user_metadata || {};
   currentUser = {
     id: authUser.id,
-    name: profile?.full_name || metadata.full_name || authUser.email,
+    name: metadata.full_name || authUser.email,
     email: authUser.email,
-    role: profile?.role || metadata.role || 'seeker',
-    profilePhoto: profile?.profile_photo_url || '',
-    profilePhotoPath: profile?.profile_photo_path || ''
+    role: metadata.role || 'seeker',
+    profilePhoto: '',
+    profilePhotoPath: '',
+    jobPostsUsed: 0,
+    premiumUntil: ''
   };
-  await migrateLegacyOwnedJobs(authUser);
-  await loadRemoteData();
+  remoteJobs=[];
+  remoteApplications=[];
+  try {
+    const profileResult=await supabaseClient.from('profiles')
+      .select('id, full_name, role, profile_photo_url, profile_photo_path')
+      .eq('id',authUser.id).maybeSingle();
+    const profile=throwOnSupabaseError(profileResult);
+    currentUser.name=profile?.full_name || currentUser.name;
+    currentUser.role=profile?.role || currentUser.role;
+    currentUser.profilePhoto=profile?.profile_photo_url || '';
+    currentUser.profilePhotoPath=profile?.profile_photo_path || '';
+  } catch (error) {
+    showRemoteError(error);
+  }
+  try { await migrateLegacyOwnedJobs(authUser); }
+  catch (error) { showRemoteError(error); }
+  try { await loadRemoteData(); }
+  catch (error) { showRemoteError(error); }
   if (realtimeChannel) await supabaseClient.removeChannel(realtimeChannel);
   realtimeChannel = supabaseClient.channel(`getjob-${currentUser.id}`)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'jobs' }, () => loadRemoteData().catch(showRemoteError))
     .on('postgres_changes', { event: '*', schema: 'public', table: 'applications' }, () => loadRemoteData().catch(showRemoteError))
     .subscribe();
+  if (await verifyPremiumCheckoutReturn()) await loadRemoteData();
   showApp();
 }
 function showRemoteError(error) {
@@ -182,8 +223,15 @@ async function updateGoogleProviderAvailability() {
   }
 }
 
-function showAuth() { authGate.hidden=false; app.hidden=true; $('#auth-password').value=''; $('#auth-error').textContent=''; }
+function showAuth() {
+  $('#session-loading').hidden=true;
+  authGate.hidden=false;
+  app.hidden=true;
+  $('#auth-password').value='';
+  $('#auth-error').textContent='';
+}
 function showApp() {
+  $('#session-loading').hidden=true;
   authGate.hidden=true; app.hidden=false;
   $('#cloud-warning-app').hidden=Boolean(supabaseClient);
   renderProfileAvatar();
@@ -373,7 +421,10 @@ function setRoute(hash) {
   else $('#jobs-view').hidden=false;
   if (route==='jobs' || localJobsOnly) renderJobs();
   if (route==='applied') renderApplied();
-  if (route==='myjobs') renderOwnerJobs();
+  if (route==='myjobs') {
+    if (supabaseClient) loadRemoteData().catch(showRemoteError);
+    else renderOwnerJobs();
+  }
 }
 window.addEventListener('hashchange',()=>setRoute(location.hash));
 
@@ -390,7 +441,32 @@ function relativeTime(timestamp){
   if (days===1) return '1d ago';
   return `${days}d ago`;
 }
-function renderAll(){ renderJobs(); renderApplied(); renderOwnerJobs(); }
+function getJobPostsUsed(){
+  if (supabaseClient) return Number(currentUser?.jobPostsUsed) || 0;
+  const key=`hired_job_posts_used_${currentUser.id}`;
+  const stored=read(key,null);
+  if (Number.isFinite(stored)) return Math.max(0,stored);
+  return read(DB.jobs,seedJobs).filter(job=>job.ownerId===currentUser.id).length;
+}
+function hasActivePremium(){
+  return Boolean(supabaseClient && Date.parse(currentUser?.premiumUntil || '')>Date.now());
+}
+function renderPlanSummary(){
+  if (!currentUser) return;
+  const premium=hasActivePremium();
+  const status=$('#job-plan-status');
+  status.textContent=premium
+    ?`Premium active until ${new Date(currentUser.premiumUntil).toLocaleDateString()}.`
+    :`${Math.max(0,5-getJobPostsUsed())} of 5 free lifetime job posts remaining. Premium is ₦10,000/month.`;
+  $('#upgrade-premium-button').hidden=premium;
+}
+function openPremiumModal(){
+  $('#premium-error').textContent='';
+  $('#premium-local-notice').hidden=Boolean(supabaseClient);
+  $('#premium-checkout-button').disabled=!supabaseClient;
+  $('#premium-modal').hidden=false;
+}
+function renderAll(){ renderJobs(); renderApplied(); renderOwnerJobs(); renderPlanSummary(); }
 function syncJobTypeFilter(){
   const filter=$('#type-filter');
   const selected=filter.value;
@@ -418,6 +494,24 @@ function renderJobs(){
     </button>`).join(''):`<div class="empty-state"><div><h3>${localJobsOnly?'No local jobs found':'No matching jobs'}</h3><p>${localJobsOnly?'Try another search or check back later.':'Try changing your search or filters.'}</p></div></div>`;
   document.querySelectorAll('.job-card').forEach(card=>card.addEventListener('click',()=>{selectedJobId=card.dataset.jobId;renderJobs();}));
   renderJobDetail();
+}
+async function verifyPremiumCheckoutReturn(){
+  const params=new URLSearchParams(location.search);
+  const reference=params.get('reference') || params.get('trxref');
+  if (!reference || params.get('premium')!=='success') return false;
+  try {
+    const {data,error}=await supabaseClient.functions.invoke('verify-premium-payment',{body:{reference}});
+    if (error) throw error;
+    if (!data?.premiumUntil) throw new Error('Premium activation could not be confirmed.');
+    currentUser.premiumUntil=data.premiumUntil;
+    history.replaceState(null,'',`${location.pathname}${location.hash}`);
+    showToast('Premium activated. You can now post unlimited jobs.');
+    return true;
+  } catch (error) {
+    console.error('Unable to verify Premium checkout:',error);
+    showToast(`Premium verification failed: ${error.message || 'Please contact support.'}`);
+    return false;
+  }
 }
 function alreadyApplied(jobId){ return getApplications().some(app=>app.jobId===jobId && app.applicantId===currentUser.id); }
 function renderJobDetail(){
@@ -560,10 +654,10 @@ function renderOwnerJobs(){
   const applications=getApplications();
   $('#owner-jobs').innerHTML=jobs.length?jobs.map(job=>{
     const applicants=applications.filter(app=>app.jobId===job.id);
-    return `<article class="owner-card"><div class="owner-card-head"><div><h3>${escapeHtml(job.title)}</h3><p>${escapeHtml(job.company)} · ${escapeHtml(job.location)}</p></div><div class="count">${applicants.length}</div></div>
+    return `<article class="owner-card"><div class="owner-card-head"><div><h3>${escapeHtml(job.title)}</h3><p>${escapeHtml(job.company)} · ${escapeHtml(job.location)}</p></div><div class="count">${applicants.length}<span> applicant${applicants.length===1?'':'s'}</span></div></div>
       ${applicants.length?applicants.map(app=>`
         <div class="applicant"><div class="applicant-avatar">${escapeHtml(app.name.charAt(0).toUpperCase())}</div><div><strong>${escapeHtml(app.name)}</strong><small>${escapeHtml(app.email)} · ${escapeHtml(app.phone || 'Phone not provided')} · Applied ${relativeTime(app.createdAt)}</small>${safeExternalUrl(app.resume)?`<small><a href="${escapeHtml(safeExternalUrl(app.resume))}" target="_blank" rel="noopener">Resume link</a></small>`:app.resume?`<button type="button" class="cv-download-button" data-app-id="${escapeHtml(app.id)}">Download CV</button>`:''}<p class="applicant-message">${job.isLocalJob?`<strong>Relevant experience:</strong> ${escapeHtml(app.experience || 'Not provided')}`:escapeHtml(app.message)}</p></div>
-        <select class="applicant-status" data-app-id="${app.id}" aria-label="Applicant status"><option ${app.status==='New'?'selected':''}>New</option><option ${app.status==='Reviewed'?'selected':''}>Reviewed</option><option ${app.status==='Shortlisted'?'selected':''}>Shortlisted</option></select></div>`).join(''):'<div class="empty-state" style="min-height:120px"><p>No applications yet.</p></div>'}
+        <select class="applicant-status" data-app-id="${app.id}" aria-label="Applicant status"><option ${app.status==='New'?'selected':''}>New</option><option ${app.status==='Reviewed'?'selected':''}>Reviewed</option><option ${app.status==='Shortlisted'?'selected':''}>Shortlisted</option><option ${app.status==='Approved'?'selected':''}>Approved</option></select></div>`).join(''):'<div class="empty-state" style="min-height:120px"><p>No applications yet.</p></div>'}
     </article>`;
   }).join(''):`<div class="empty-state" style="grid-column:1/-1"><div><h3>You haven't posted any jobs</h3><p>Post your first role and start receiving applications.</p></div></div>`;
   document.querySelectorAll('.applicant-status').forEach(select=>select.addEventListener('change',async ()=>{
@@ -615,7 +709,21 @@ function renderOwnerJobs(){
   }));
 }
 
-function openJobModal(isLocalJob=false){
+async function openJobModal(isLocalJob=false){
+  if (supabaseClient) {
+    try {
+      const result=await supabaseClient.from('job_posting_entitlements')
+        .select('job_posts_used,premium_until').eq('user_id',currentUser.id).maybeSingle();
+      const entitlement=throwOnSupabaseError(result);
+      currentUser.jobPostsUsed=Number(entitlement?.job_posts_used || 0);
+      currentUser.premiumUntil=entitlement?.premium_until || '';
+      renderPlanSummary();
+    } catch (error) {
+      showRemoteError(error);
+      return;
+    }
+  }
+  if (!hasActivePremium() && getJobPostsUsed()>=5) { openPremiumModal(); return; }
   $('#job-form').reset();
   $('#job-form').elements.isLocalJob.checked=isLocalJob;
   $('#apply-target-field').hidden=true;
@@ -631,6 +739,23 @@ $('#post-job-button').addEventListener('click',()=>openJobModal());
 $('#post-job-button-2').addEventListener('click',()=>openJobModal());
 $('#post-local-job-button').addEventListener('click',()=>openJobModal(true));
 $('#post-local-job-button-2').addEventListener('click',()=>openJobModal(true));
+$('#upgrade-premium-button').addEventListener('click',openPremiumModal);
+$('#premium-checkout-button').addEventListener('click',async event=>{
+  const button=event.currentTarget;
+  const error=$('#premium-error');
+  button.disabled=true;
+  error.textContent='';
+  try {
+    if (!supabaseClient) throw new Error('Sign in with a cloud account to start Premium checkout.');
+    const {data,error}=await supabaseClient.functions.invoke('initialize-premium-checkout');
+    if (error) throw error;
+    if (!data?.authorizationUrl) throw new Error('Paystack did not return a checkout link.');
+    location.assign(data.authorizationUrl);
+  } catch (checkoutError) {
+    error.textContent=checkoutError.message || 'Unable to start checkout. Please try again.';
+    button.disabled=false;
+  }
+});
 $('#apply-method').addEventListener('change',event=>{
   const field=$('#apply-target-field');
   const label=$('#apply-target-label');
@@ -647,6 +772,12 @@ $('#job-type').addEventListener('change',event=>{
 
 $('#job-form').addEventListener('submit',async event=>{
   event.preventDefault();
+  if (!hasActivePremium() && getJobPostsUsed()>=5) {
+    $('#job-error').textContent='Your 5 free lifetime job posts have been used. Upgrade to Premium to publish more.';
+    openPremiumModal();
+    return;
+  }
+  const postsUsedBefore=getJobPostsUsed();
   const form=event.currentTarget;
   const data=Object.fromEntries(new FormData(form).entries());
   if (!data.title.trim() || !data.company.trim() || !data.location.trim() || !data.description.trim()) { $('#job-error').textContent='Complete all required job fields.'; return; }
@@ -671,9 +802,17 @@ $('#job-form').addEventListener('submit',async event=>{
         job_type:job.jobType,salary:job.salary,description:job.description,
         apply_method:job.applyMethod,apply_target:job.applyTarget,is_local:job.isLocalJob
       }).select().single();
-      if (result.error) throw result.error;
+      if (result.error) {
+        if (result.error.message?.includes('PREMIUM_REQUIRED')) {
+          $('#job-error').textContent='Your 5 free lifetime job posts have been used. Upgrade to Premium to publish more.';
+          openPremiumModal();
+          return;
+        }
+        throw result.error;
+      }
       const savedJob=mapRemoteJob(result.data);
       remoteJobs.unshift(savedJob);
+      currentUser.jobPostsUsed=(Number(currentUser.jobPostsUsed)||0)+1;
       selectedJobId=savedJob.id;
     } catch (error) { $('#job-error').textContent=error.message || 'Unable to publish job.'; return; }
   } else {
@@ -681,6 +820,8 @@ $('#job-form').addEventListener('submit',async event=>{
     job.id=uid('job');
     jobs.unshift(job);
     write(DB.jobs,jobs);
+    currentUser.jobPostsUsed=postsUsedBefore+1;
+    write(`hired_job_posts_used_${currentUser.id}`,currentUser.jobPostsUsed);
     selectedJobId=jobs[0].id;
   }
   $('#job-modal').hidden=true;
@@ -709,14 +850,21 @@ function showToast(message){
 
 if (supabaseClient) {
   $('#cloud-warning').hidden=true;
+  authGate.hidden=true;
+  $('#session-loading').hidden=false;
   updateGoogleProviderAvailability();
   supabaseClient.auth.getSession().then(async ({data,error})=>{
     if (error) { showAuth(); showRemoteError(error); return; }
     if (!data.session) { showAuth(); return; }
     try { await activateRemoteUser(data.session.user); }
-    catch (cloudError) { showAuth(); showRemoteError(cloudError); }
+    catch (cloudError) {
+      showRemoteError(cloudError);
+      if (currentUser) showApp();
+      else showAuth();
+    }
   }).catch(error=>{showAuth();showRemoteError(error);});
 } else {
+  $('#session-loading').hidden=true;
   $('#cloud-warning').hidden=false;
   updateGoogleProviderAvailability();
   initData();

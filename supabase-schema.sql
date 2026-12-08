@@ -42,13 +42,78 @@ create table if not exists public.applications (
   resume text not null default '',
   experience text not null default '',
   message text not null,
-  status text not null default 'New' check (status in ('New', 'Reviewed', 'Shortlisted')),
+  status text not null default 'New' check (status in ('New', 'Reviewed', 'Shortlisted', 'Approved')),
   created_at timestamptz not null default now(),
   unique (job_id, applicant_id)
 );
 alter table public.applications add column if not exists phone text not null default '';
 alter table public.applications alter column resume set default '';
 alter table public.applications add column if not exists experience text not null default '';
+alter table public.applications drop constraint if exists applications_status_check;
+alter table public.applications
+  add constraint applications_status_check check (status in ('New', 'Reviewed', 'Shortlisted', 'Approved'));
+
+create table if not exists public.job_posting_entitlements (
+  user_id uuid primary key references public.profiles(id) on delete cascade,
+  job_posts_used bigint not null default 0 check (job_posts_used >= 0),
+  premium_until timestamptz,
+  updated_at timestamptz not null default now()
+);
+insert into public.job_posting_entitlements (user_id, job_posts_used)
+select profile.id, count(job.id)
+from public.profiles as profile
+left join public.jobs as job on job.owner_id = profile.id
+group by profile.id
+on conflict (user_id) do update
+set job_posts_used = greatest(
+  public.job_posting_entitlements.job_posts_used,
+  excluded.job_posts_used
+);
+
+create table if not exists public.premium_subscriptions (
+  user_id uuid primary key references public.profiles(id) on delete cascade,
+  checkout_reference text unique,
+  paystack_customer_code text unique,
+  paystack_subscription_code text unique,
+  status text not null default 'pending' check (status in ('pending', 'active', 'cancelled')),
+  updated_at timestamptz not null default now()
+);
+create table if not exists public.paystack_webhook_events (
+  event_key text primary key,
+  event_type text not null,
+  created_at timestamptz not null default now()
+);
+
+create or replace function public.consume_job_post_entitlement()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  entitled_user uuid;
+begin
+  update public.job_posting_entitlements
+  set job_posts_used = job_posts_used + 1,
+      updated_at = now()
+  where user_id = new.owner_id
+    and (premium_until > now() or job_posts_used < 5)
+  returning user_id into entitled_user;
+
+  if entitled_user is null then
+    raise exception using
+      errcode = 'P0001',
+      message = 'PREMIUM_REQUIRED';
+  end if;
+
+  return new;
+end;
+$$;
+drop trigger if exists consume_job_post_entitlement_before_insert on public.jobs;
+drop trigger if exists consume_job_post_entitlement_after_insert on public.jobs;
+create trigger consume_job_post_entitlement_after_insert
+  after insert on public.jobs
+  for each row execute procedure public.consume_job_post_entitlement();
 
 create or replace function public.create_profile_for_new_user()
 returns trigger
@@ -68,6 +133,9 @@ begin
     end
   )
   on conflict (id) do nothing;
+  insert into public.job_posting_entitlements (user_id)
+  values (new.id)
+  on conflict (user_id) do nothing;
   return new;
 end;
 $$;
@@ -80,6 +148,20 @@ create trigger create_profile_after_signup
 alter table public.profiles enable row level security;
 alter table public.jobs enable row level security;
 alter table public.applications enable row level security;
+alter table public.job_posting_entitlements enable row level security;
+alter table public.premium_subscriptions enable row level security;
+alter table public.paystack_webhook_events enable row level security;
+
+drop policy if exists "Users can read their own job entitlement" on public.job_posting_entitlements;
+create policy "Users can read their own job entitlement"
+  on public.job_posting_entitlements for select to authenticated
+  using (user_id = (select auth.uid()));
+revoke all on public.job_posting_entitlements from public, anon, authenticated;
+grant select on public.job_posting_entitlements to authenticated;
+revoke all on public.premium_subscriptions from public, anon, authenticated;
+revoke all on public.paystack_webhook_events from public, anon, authenticated;
+grant all on public.job_posting_entitlements, public.premium_subscriptions,
+  public.paystack_webhook_events to service_role;
 
 drop policy if exists "Authenticated users can read profiles" on public.profiles;
 create policy "Authenticated users can read profiles"
@@ -141,6 +223,7 @@ create policy "Owners can update applicant status"
       where jobs.id = applications.job_id and jobs.owner_id = (select auth.uid())
     )
   );
+grant select, insert on public.applications to authenticated;
 revoke update on public.applications from anon, authenticated;
 grant update (status) on public.applications to authenticated;
 
